@@ -1,0 +1,25 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\IpaMonitoring.Modules.Ipam.Application\IpaMonitoring.Modules.Ipam.Application.csproj" />
+    <ProjectReference Include="..\IpaMonitoring.Modules.Ipam.Domain\IpaMonitoring.Modules.Ipam.Domain.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\IpaMonitoring.BuildingBlocks.Infrastructure\IpaMonitoring.BuildingBlocks.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dapper" Version="2.1.66" />
+    <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.0" />
+    <PackageReference Include="Npgsql" Version="9.0.3" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,15 @@
+﻿:root {
+  --font-main: "Space Grotesk", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", Consolas, monospace;
+
+  --bg-main: #020913;
+  --bg-layer: #071426;
+  --bg-panel: #0b1b34;
+
+  --text-main: #e6f0ff;
+  --text-subtle: #9ab0ca;
+
+  --accent-cyan: #06b6d4;
+  --accent-cyan-soft: #67e8f9;
+  --accent-amber: #facc15;
+}

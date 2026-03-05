@@ -1,0 +1,48 @@
+﻿@HostAddress = http://localhost:5080
+
+GET {{HostAddress}}/api/v1/system/info
+Accept: application/json
+
+###
+
+GET {{HostAddress}}/api/v1/ipam/snapshot
+Accept: application/json
+
+###
+
+GET {{HostAddress}}/api/v1/ipam/vrfs
+Accept: application/json
+
+###
+
+GET {{HostAddress}}/api/v1/ipam/vlans
+Accept: application/json
+
+###
+
+GET {{HostAddress}}/api/v1/ipam/prefixes
+Accept: application/json
+
+###
+
+GET {{HostAddress}}/api/v1/ipam/ips
+Accept: application/json
+
+###
+
+GET {{HostAddress}}/api/v1/logs/events?take=25
+Accept: application/json
+
+###
+
+POST {{HostAddress}}/api/v1/logs/ingest
+Content-Type: application/json
+
+{
+  "source": "edge-firewall-1",
+  "lines": [
+    "2026-03-02T12:12:10Z [INFO] BGP peer 10.10.10.1 established",
+    "2026-03-02T12:12:11Z [WARN] Packet loss above threshold",
+    "2026-03-02T12:12:12Z [ERROR] BGP session reset detected"
+  ]
+}

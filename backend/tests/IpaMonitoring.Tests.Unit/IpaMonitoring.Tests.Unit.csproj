@@ -1,0 +1,14 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Ipam\IpaMonitoring.Modules.Ipam.Application\IpaMonitoring.Modules.Ipam.Application.csproj" />
+    <ProjectReference Include="..\..\src\Modules\LogAnalytics\IpaMonitoring.Modules.LogAnalytics.Application\IpaMonitoring.Modules.LogAnalytics.Application.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

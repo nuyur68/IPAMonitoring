@@ -1,0 +1,28 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/IpaMonitoring.Api/IpaMonitoring.Api.csproj" />
+    <Project Path="src/IpaMonitoring.Workers.LogIngestion/IpaMonitoring.Workers.LogIngestion.csproj" />
+  </Folder>
+  <Folder Name="/src/BuildingBlocks/">
+    <Project Path="src/BuildingBlocks/IpaMonitoring.BuildingBlocks.Application/IpaMonitoring.BuildingBlocks.Application.csproj" />
+    <Project Path="src/BuildingBlocks/IpaMonitoring.BuildingBlocks.Domain/IpaMonitoring.BuildingBlocks.Domain.csproj" />
+    <Project Path="src/BuildingBlocks/IpaMonitoring.BuildingBlocks.Infrastructure/IpaMonitoring.BuildingBlocks.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/" />
+  <Folder Name="/src/Modules/Ipam/">
+    <Project Path="src/Modules/Ipam/IpaMonitoring.Modules.Ipam.Application/IpaMonitoring.Modules.Ipam.Application.csproj" />
+    <Project Path="src/Modules/Ipam/IpaMonitoring.Modules.Ipam.Contracts/IpaMonitoring.Modules.Ipam.Contracts.csproj" />
+    <Project Path="src/Modules/Ipam/IpaMonitoring.Modules.Ipam.Domain/IpaMonitoring.Modules.Ipam.Domain.csproj" />
+    <Project Path="src/Modules/Ipam/IpaMonitoring.Modules.Ipam.Infrastructure/IpaMonitoring.Modules.Ipam.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/LogAnalytics/">
+    <Project Path="src/Modules/LogAnalytics/IpaMonitoring.Modules.LogAnalytics.Application/IpaMonitoring.Modules.LogAnalytics.Application.csproj" />
+    <Project Path="src/Modules/LogAnalytics/IpaMonitoring.Modules.LogAnalytics.Contracts/IpaMonitoring.Modules.LogAnalytics.Contracts.csproj" />
+    <Project Path="src/Modules/LogAnalytics/IpaMonitoring.Modules.LogAnalytics.Domain/IpaMonitoring.Modules.LogAnalytics.Domain.csproj" />
+    <Project Path="src/Modules/LogAnalytics/IpaMonitoring.Modules.LogAnalytics.Infrastructure/IpaMonitoring.Modules.LogAnalytics.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/IpaMonitoring.Tests.Integration/IpaMonitoring.Tests.Integration.csproj" />
+    <Project Path="tests/IpaMonitoring.Tests.Unit/IpaMonitoring.Tests.Unit.csproj" />
+  </Folder>
+</Solution>

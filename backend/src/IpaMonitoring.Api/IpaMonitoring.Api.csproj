@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\BuildingBlocks\IpaMonitoring.BuildingBlocks.Application\IpaMonitoring.BuildingBlocks.Application.csproj" />
+    <ProjectReference Include="..\BuildingBlocks\IpaMonitoring.BuildingBlocks.Infrastructure\IpaMonitoring.BuildingBlocks.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Ipam\IpaMonitoring.Modules.Ipam.Application\IpaMonitoring.Modules.Ipam.Application.csproj" />
+    <ProjectReference Include="..\Modules\Ipam\IpaMonitoring.Modules.Ipam.Infrastructure\IpaMonitoring.Modules.Ipam.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Ipam\IpaMonitoring.Modules.Ipam.Contracts\IpaMonitoring.Modules.Ipam.Contracts.csproj" />
+    <ProjectReference Include="..\Modules\LogAnalytics\IpaMonitoring.Modules.LogAnalytics.Application\IpaMonitoring.Modules.LogAnalytics.Application.csproj" />
+    <ProjectReference Include="..\Modules\LogAnalytics\IpaMonitoring.Modules.LogAnalytics.Infrastructure\IpaMonitoring.Modules.LogAnalytics.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\LogAnalytics\IpaMonitoring.Modules.LogAnalytics.Contracts\IpaMonitoring.Modules.LogAnalytics.Contracts.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+</Project>
