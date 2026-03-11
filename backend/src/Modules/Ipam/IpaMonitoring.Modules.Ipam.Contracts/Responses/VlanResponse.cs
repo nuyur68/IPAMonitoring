@@ -4,7 +4,10 @@ public sealed record VlanResponse(
     Guid Id,
     int Number,
     string Name,
-    string Site,
-    Guid? VrfId,
-    string? VrfName,
+    Guid RegionId,
+    string RegionName,
+    Guid DatacenterId,
+    string DatacenterName,
+    Guid? PrefixId,
+    string? Prefix,
     string Description);

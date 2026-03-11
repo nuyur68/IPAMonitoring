@@ -8,6 +8,7 @@ using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
 
 namespace IpaMonitoring.Modules.LogAnalytics.Infrastructure.DependencyInjection;
 
@@ -19,6 +20,7 @@ public static class ServiceCollectionExtensions
         bool addQueueConsumer)
     {
         services.Configure<LogIngestionQueueOptions>(configuration.GetSection(LogIngestionQueueOptions.SectionName));
+        services.Configure<LogAiOptions>(configuration.GetSection(LogAiOptions.SectionName));
 
         var clickHouseConnectionString = configuration.GetConnectionString("LogsClickHouse")
             ?? throw new InvalidOperationException("Connection string 'LogsClickHouse' is not configured.");
@@ -44,9 +46,29 @@ public static class ServiceCollectionExtensions
             });
         }
 
+        if (!services.Any(descriptor => descriptor.ServiceType == typeof(NpgsqlDataSource)))
+        {
+            var ipamPostgresConnectionString = configuration.GetConnectionString("IpamPostgres")
+                ?? throw new InvalidOperationException("Connection string 'IpamPostgres' is not configured.");
+
+            services.TryAddSingleton(_ =>
+            {
+                var builder = new NpgsqlDataSourceBuilder(ipamPostgresConnectionString);
+                return builder.Build();
+            });
+        }
+
+        services.AddHttpClient("logs-ai", httpClient =>
+        {
+            httpClient.Timeout = TimeSpan.FromSeconds(20);
+        });
+
         services.TryAddSingleton<ILogIngestionService, LogIngestionService>();
         services.TryAddSingleton<ILogQueryService, LogQueryService>();
         services.TryAddSingleton<ILogIngestionQueue, RabbitMqLogIngestionQueue>();
+        services.TryAddSingleton<ILogCorrelationService, IpamLogCorrelationService>();
+        services.TryAddSingleton<ILogAiAnalyzer, HybridLogAiAnalyzer>();
+        services.TryAddSingleton<ILogLearningService, PostgresLogLearningService>();
 
         if (addQueueConsumer)
         {

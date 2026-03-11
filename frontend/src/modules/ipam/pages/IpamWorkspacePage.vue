@@ -1,954 +1,787 @@
 ﻿<script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
-import {
-  getIpamSnapshot,
-  type Cable,
-  type DeviceInterface,
-  type DevicePowerFeed,
-  type IpAddress,
-  type IpamSnapshot,
-  type NetworkDevice,
-  type Prefix,
-  type Provider,
-  type Rack,
-  type Region,
-  type RentalService,
-  type VirtualMachine,
-  type Vlan,
-  type VpnConnection,
-  type Vrf,
-  type WifiNetwork
+import type {
+  Cable,
+  CorporateVpn,
+  Datacenter,
+  DeviceInterface,
+  IpAddress,
+  NetworkDevice,
+  Prefix,
+  Rack,
+  Region,
+  VirtualMachine,
+  Vlan,
+  VpnTunnel
 } from "@/modules/ipam/api/ipamApi";
+import DeleteConfirmModal from "@/modules/ipam/components/DeleteConfirmModal.vue";
+import IpamEntityFormModal from "@/modules/ipam/components/IpamEntityFormModal.vue";
+import { workspaceTitles, type WorkspaceResourceKey } from "@/modules/ipam/config/navigation";
+import { useIpamWorkspaceStore } from "@/modules/ipam/stores/ipamWorkspaceStore";
+import { buildDatedExcelFileName, exportTableToExcel } from "@/modules/ipam/utils/excelExport";
+import { matchesSmartSearch } from "@/modules/ipam/utils/search";
 
-type IpamSection =
-  | "regions"
-  | "cables"
-  | "racks"
-  | "rentals"
-  | "devices"
-  | "ipam"
-  | "vpn"
-  | "wifi"
-  | "vlans"
-  | "vrfs"
-  | "providers"
-  | "vms";
-
-type DeviceSubSection = "devices" | "interfaces" | "power";
-type DetailKind =
-  | "region"
-  | "cable"
-  | "rack"
-  | "rental"
-  | "device"
-  | "interface"
-  | "power"
-  | "prefix"
-  | "ip"
-  | "vpn"
-  | "wifi"
-  | "vlan"
-  | "vrf"
-  | "provider"
-  | "vm";
-
-interface DetailField {
+interface TableColumn {
+  key: string;
   label: string;
-  value: string;
+  className?: string;
+  value: (row: any) => string | number;
+  link?: (row: any) => RouteLocationRaw | null;
 }
 
-interface DetailCard {
-  kind: DetailKind;
-  section: string;
-  id: string;
-  title: string;
-  fields: DetailField[];
-}
+const route = useRoute();
+const router = useRouter();
+const workspaceStore = useIpamWorkspaceStore();
 
-const sectionItems: Array<{ id: IpamSection; title: string; subtitle: string }> = [
-  { id: "regions", title: "Регионы", subtitle: "Территориальное расположение" },
-  { id: "cables", title: "Кабели", subtitle: "Физические соединения" },
-  { id: "racks", title: "Стойки", subtitle: "Размещение оборудования" },
-  { id: "rentals", title: "Аренда", subtitle: "Сервисы на аренде" },
-  { id: "devices", title: "Устройства сети", subtitle: "Коммутаторы, FW, маршрутизаторы" },
-  { id: "ipam", title: "IP-адреса / Префиксы", subtitle: "Префиксы как родитель для IP" },
-  { id: "vpn", title: "VPN", subtitle: "Туннели и каналы" },
-  { id: "wifi", title: "Wi-Fi", subtitle: "SSID и зоны покрытия" },
-  { id: "vlans", title: "VLAN", subtitle: "L2 сегментация" },
-  { id: "vrfs", title: "VRF", subtitle: "Маршрутизируемые домены" },
-  { id: "providers", title: "Провайдеры", subtitle: "Внешние поставщики" },
-  { id: "vms", title: "VM's", subtitle: "Виртуальные машины" }
-];
+const tableQuery = ref("");
+const selectedIds = ref<string[]>([]);
+const noticeMessage = ref<string | null>(null);
+const formOpen = ref(false);
+const formMode = ref<"create" | "edit">("create");
+const editingRow = ref<any | null>(null);
+const deleteDialogOpen = ref(false);
+const deleteDialogTitle = ref("");
+const deleteDialogIds = ref<string[]>([]);
 
-const loading = ref(true);
-const snapshot = ref<IpamSnapshot | null>(null);
-const activeSection = ref<IpamSection>("regions");
-const activeDeviceSection = ref<DeviceSubSection>("devices");
-const selectedPrefixId = ref<string | null>(null);
-const selectedDetail = ref<DetailCard | null>(null);
+const resourceKey = computed(() => route.meta.resourceKey as WorkspaceResourceKey);
+const title = computed(() => workspaceTitles[resourceKey.value]);
 
-const emptySnapshot: IpamSnapshot = {
-  regions: [],
-  cables: [],
-  racks: [],
-  rentals: [],
-  devices: [],
-  deviceInterfaces: [],
-  devicePowerFeeds: [],
-  prefixes: [],
-  ipAddresses: [],
-  vpnConnections: [],
-  wifiNetworks: [],
-  vlans: [],
-  vrfs: [],
-  providers: [],
-  virtualMachines: [],
-  segments: []
-};
+const queryFilters = computed(() => ({
+  regionId: queryValue("regionId"),
+  datacenterId: queryValue("datacenterId"),
+  rackId: queryValue("rackId"),
+  deviceId: queryValue("deviceId"),
+  interfaceId: queryValue("interfaceId"),
+  cableId: queryValue("cableId"),
+  prefixId: queryValue("prefixId"),
+  corporateVpnId: queryValue("corporateVpnId")
+}));
 
-const data = computed(() => snapshot.value ?? emptySnapshot);
-
-const selectedPrefix = computed<Prefix | null>(() => {
-  if (!selectedPrefixId.value) {
-    return null;
-  }
-
-  return data.value.prefixes.find((prefix) => prefix.id === selectedPrefixId.value) ?? null;
+const corporateVpnDeviceMap = computed<Record<string, string[]>>(() => {
+  return Object.fromEntries(
+    workspaceStore.snapshot.corporateVpns.map((vpn) => [
+      vpn.id,
+      vpn.deviceIdsCsv
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean)
+    ])
+  );
 });
 
-const filteredIpAddresses = computed(() => {
-  if (!selectedPrefixId.value) {
-    return data.value.ipAddresses;
+const baseRows = computed<any[]>(() => {
+  const snapshot = workspaceStore.snapshot;
+
+  switch (resourceKey.value) {
+    case "regions":
+      return snapshot.regions;
+    case "datacenters":
+      return snapshot.datacenters;
+    case "racks":
+      return snapshot.racks;
+    case "devices":
+      return snapshot.devices;
+    case "cables":
+      return snapshot.cables;
+    case "interfaces":
+      return snapshot.deviceInterfaces;
+    case "prefixes":
+      return snapshot.prefixes;
+    case "ipAddresses":
+      return snapshot.ipAddresses;
+    case "vlans":
+      return snapshot.vlans;
+    case "vpnTunnels":
+      return snapshot.vpnTunnels;
+    case "corporateVpns":
+      return snapshot.corporateVpns;
+    case "virtualMachines":
+      return snapshot.virtualMachines;
+    default:
+      return [];
+  }
+});
+
+const totalCount = computed(() => baseRows.value.length);
+
+const filteredRows = computed<any[]>(() => {
+  return baseRows.value.filter((row) => matchesResourceFilters(row)).filter((row) => matchesSmartSearch(tableQuery.value, searchValues(row)));
+});
+
+const visibleRows = computed<any[]>(() => filteredRows.value);
+
+const selectedRowSet = computed(() => new Set(selectedIds.value));
+const allVisibleSelected = computed(() => visibleRows.value.length > 0 && visibleRows.value.every((row) => selectedRowSet.value.has(row.id)));
+const selectedCount = computed(() => selectedIds.value.length);
+const exportTitle = computed(() => `IPAM ${title.value}`);
+
+const activeFilterChips = computed(() => {
+  const chips: Array<{ key: string; label: string }> = [];
+
+  if (queryFilters.value.regionId) {
+    chips.push({ key: "regionId", label: `Регион: ${lookupName("regionId", queryFilters.value.regionId)}` });
   }
 
-  return data.value.ipAddresses.filter((ip) => ip.prefixId === selectedPrefixId.value);
+  if (queryFilters.value.datacenterId) {
+    chips.push({ key: "datacenterId", label: `ЦОД: ${lookupName("datacenterId", queryFilters.value.datacenterId)}` });
+  }
+
+  if (queryFilters.value.rackId) {
+    chips.push({ key: "rackId", label: `Стойка: ${lookupName("rackId", queryFilters.value.rackId)}` });
+  }
+
+  if (queryFilters.value.deviceId) {
+    chips.push({ key: "deviceId", label: `Устройство: ${lookupName("deviceId", queryFilters.value.deviceId)}` });
+  }
+
+  if (queryFilters.value.interfaceId) {
+    chips.push({ key: "interfaceId", label: `Интерфейс: ${lookupName("interfaceId", queryFilters.value.interfaceId)}` });
+  }
+
+  if (queryFilters.value.cableId) {
+    chips.push({ key: "cableId", label: `Кабель: ${lookupName("cableId", queryFilters.value.cableId)}` });
+  }
+
+  if (queryFilters.value.prefixId) {
+    chips.push({ key: "prefixId", label: `Префикс: ${lookupName("prefixId", queryFilters.value.prefixId)}` });
+  }
+
+  if (queryFilters.value.corporateVpnId) {
+    chips.push({ key: "corporateVpnId", label: `Корпоративный VPN: ${lookupName("corporateVpnId", queryFilters.value.corporateVpnId)}` });
+  }
+
+  return chips;
+});
+
+const columns = computed<TableColumn[]>(() => {
+  switch (resourceKey.value) {
+    case "regions":
+      return [
+        { key: "name", label: "Имя", value: (row: Region) => row.name, link: (row: Region) => detailRoute("regions", row.id) },
+        { key: "datacenters", label: "ЦОДы", className: "cell-link", value: (row: Region) => row.datacenterCount, link: (row: Region) => filterRoute("datacenters", { regionId: row.id }) },
+        { key: "description", label: "Описание", value: (row: Region) => row.description }
+      ];
+    case "datacenters":
+      return [
+        { key: "name", label: "Имя", value: (row: Datacenter) => row.name, link: (row: Datacenter) => detailRoute("datacenters", row.id) },
+        { key: "region", label: "Регион", className: "cell-link", value: (row: Datacenter) => row.regionName, link: (row: Datacenter) => detailRoute("regions", row.regionId) },
+        { key: "address", label: "Адрес", value: (row: Datacenter) => row.address },
+        { key: "description", label: "Описание", value: (row: Datacenter) => row.description }
+      ];
+    case "racks":
+      return [
+        { key: "name", label: "Имя", value: (row: Rack) => row.name, link: (row: Rack) => detailRoute("racks", row.id) },
+        { key: "region", label: "Регион", className: "cell-link", value: (row: Rack) => row.regionName, link: (row: Rack) => detailRoute("regions", row.regionId) },
+        { key: "datacenter", label: "ЦОД", className: "cell-link", value: (row: Rack) => row.datacenterName, link: (row: Rack) => detailRoute("datacenters", row.datacenterId) },
+        { key: "identifier", label: "Идентификатор", value: (row: Rack) => row.identifier },
+        { key: "units", label: "Юниты", value: (row: Rack) => row.unitCount },
+        { key: "devices", label: "Устройства", className: "cell-link", value: (row: Rack) => row.deviceCount, link: (row: Rack) => filterRoute("devices", { rackId: row.id }) }
+      ];
+    case "devices":
+      return [
+        { key: "name", label: "Имя", value: (row: NetworkDevice) => row.name, link: (row: NetworkDevice) => detailRoute("devices", row.id) },
+        { key: "region", label: "Регион", className: "cell-link", value: (row: NetworkDevice) => row.regionName, link: (row: NetworkDevice) => detailRoute("regions", row.regionId) },
+        { key: "datacenter", label: "ЦОД", className: "cell-link", value: (row: NetworkDevice) => row.datacenterName, link: (row: NetworkDevice) => detailRoute("datacenters", row.datacenterId) },
+        { key: "rackUnit", label: "Позиция U", value: (row: NetworkDevice) => (row.rackUnitStart ? `U${row.rackUnitStart} (${row.rackUnitSize}U)` : "—") },
+        { key: "category", label: "Категория", value: (row: NetworkDevice) => row.category }
+      ];
+    case "cables":
+      return [
+        { key: "name", label: "Имя", value: (row: Cable) => row.name, link: (row: Cable) => detailRoute("cables", row.id) },
+        { key: "device", label: "Устройство", className: "cell-link", value: (row: Cable) => row.deviceName, link: (row: Cable) => detailRoute("devices", row.deviceId) },
+        { key: "interface", label: "Интерфейс", className: "cell-link", value: (row: Cable) => row.interfaceName ?? "—", link: (row: Cable) => (row.interfaceId ? detailRoute("interfaces", row.interfaceId) : null) },
+        { key: "type", label: "Тип", value: (row: Cable) => row.cableType },
+        { key: "note", label: "Примечание", value: (row: Cable) => row.note }
+      ];
+    case "interfaces":
+      return [
+        { key: "name", label: "Имя", value: (row: DeviceInterface) => row.name, link: (row: DeviceInterface) => detailRoute("interfaces", row.id) },
+        { key: "device", label: "Устройство", className: "cell-link", value: (row: DeviceInterface) => row.deviceName, link: (row: DeviceInterface) => detailRoute("devices", row.deviceId) },
+        { key: "type", label: "Тип", value: (row: DeviceInterface) => row.interfaceType },
+        { key: "cable", label: "Кабель", className: "cell-link", value: (row: DeviceInterface) => row.cableName ?? "—", link: (row: DeviceInterface) => (row.cableId ? detailRoute("cables", row.cableId) : null) }
+      ];
+    case "prefixes":
+      return [
+        { key: "prefix", label: "Префикс", value: (row: Prefix) => row.prefix, link: (row: Prefix) => detailRoute("prefixes", row.id), className: "mono-cell" },
+        { key: "children", label: "Потомки", className: "cell-link", value: (row: Prefix) => row.childCount, link: (row: Prefix) => filterRoute("ipAddresses", { prefixId: row.id }) },
+        { key: "region", label: "Регион", className: "cell-link", value: (row: Prefix) => row.regionName, link: (row: Prefix) => detailRoute("regions", row.regionId) },
+        { key: "datacenter", label: "ЦОД", className: "cell-link", value: (row: Prefix) => row.datacenterName, link: (row: Prefix) => detailRoute("datacenters", row.datacenterId) },
+        { key: "description", label: "Описание", value: (row: Prefix) => row.description }
+      ];
+    case "ipAddresses":
+      return [
+        { key: "address", label: "Адрес", value: (row: IpAddress) => row.address, link: (row: IpAddress) => detailRoute("ipAddresses", row.id), className: "mono-cell" },
+        { key: "prefix", label: "Префикс", className: "cell-link", value: (row: IpAddress) => row.prefix, link: (row: IpAddress) => detailRoute("prefixes", row.prefixId) },
+        { key: "dns", label: "DNS-имя", value: (row: IpAddress) => row.dnsName || "—" },
+        { key: "vrf", label: "VRF", value: (row: IpAddress) => row.vrf || "—" },
+        { key: "service", label: "Сервис", value: (row: IpAddress) => row.service || "—" },
+        { key: "description", label: "Описание", value: (row: IpAddress) => row.description }
+      ];
+    case "vlans":
+      return [
+        { key: "number", label: "№ VLAN", value: (row: Vlan) => row.number },
+        { key: "name", label: "Имя", value: (row: Vlan) => row.name, link: (row: Vlan) => detailRoute("vlans", row.id) },
+        { key: "region", label: "Регион", className: "cell-link", value: (row: Vlan) => row.regionName, link: (row: Vlan) => detailRoute("regions", row.regionId) },
+        { key: "datacenter", label: "ЦОД", className: "cell-link", value: (row: Vlan) => row.datacenterName, link: (row: Vlan) => detailRoute("datacenters", row.datacenterId) },
+        { key: "prefix", label: "Префикс", className: "cell-link", value: (row: Vlan) => row.prefix ?? "—", link: (row: Vlan) => (row.prefixId ? detailRoute("prefixes", row.prefixId) : null) },
+        { key: "description", label: "Описание", value: (row: Vlan) => row.description }
+      ];
+    case "vpnTunnels":
+      return [
+        { key: "name", label: "Имя", value: (row: VpnTunnel) => row.name, link: (row: VpnTunnel) => detailRoute("vpnTunnels", row.id) },
+        { key: "datacenter", label: "ЦОД", className: "cell-link", value: (row: VpnTunnel) => row.datacenterName, link: (row: VpnTunnel) => detailRoute("datacenters", row.datacenterId) },
+        { key: "device", label: "Устройство", className: "cell-link", value: (row: VpnTunnel) => row.deviceName, link: (row: VpnTunnel) => detailRoute("devices", row.deviceId) },
+        { key: "type", label: "Тип", value: (row: VpnTunnel) => row.vpnType }
+      ];
+    case "corporateVpns":
+      return [
+        { key: "name", label: "Имя", value: (row: CorporateVpn) => row.name, link: (row: CorporateVpn) => detailRoute("corporateVpns", row.id) },
+        { key: "devices", label: "Устройств", className: "cell-link", value: (row: CorporateVpn) => row.deviceCount, link: (row: CorporateVpn) => filterRoute("devices", { corporateVpnId: row.id }) },
+        { key: "type", label: "Тип", value: (row: CorporateVpn) => row.vpnType }
+      ];
+    case "virtualMachines":
+      return [
+        { key: "name", label: "Имя", value: (row: VirtualMachine) => row.name, link: (row: VirtualMachine) => detailRoute("virtualMachines", row.id) },
+        { key: "region", label: "Регион", className: "cell-link", value: (row: VirtualMachine) => row.regionName, link: (row: VirtualMachine) => detailRoute("regions", row.regionId) },
+        { key: "datacenter", label: "ЦОД", className: "cell-link", value: (row: VirtualMachine) => row.datacenterName, link: (row: VirtualMachine) => detailRoute("datacenters", row.datacenterId) },
+        { key: "cluster", label: "Кластер", value: (row: VirtualMachine) => row.clusterName },
+        { key: "primaryIp", label: "Основной IP", value: (row: VirtualMachine) => row.primaryIpAddress ?? "—", className: "mono-cell" },
+        { key: "status", label: "Статус", value: (row: VirtualMachine) => row.status }
+      ];
+    default:
+      return [];
+  }
 });
 
 watch(
-  () => data.value.prefixes,
-  (prefixes) => {
-    if (!selectedPrefixId.value && prefixes.length > 0) {
-      selectedPrefixId.value = prefixes[0].id;
-    }
-  },
-  { immediate: true }
+  () => route.fullPath,
+  () => {
+    selectedIds.value = [];
+    tableQuery.value = "";
+    noticeMessage.value = null;
+  }
 );
 
-watch(activeSection, () => {
-  selectedDetail.value = null;
+onMounted(() => {
+  workspaceStore.ensureLoaded();
+  workspaceStore.loadChangeJournal();
 });
 
-watch(activeDeviceSection, () => {
-  if (activeSection.value === "devices") {
-    selectedDetail.value = null;
+function queryValue(key: string): string | null {
+  const rawValue = route.query[key];
+  if (Array.isArray(rawValue)) {
+    return rawValue[0] ?? null;
   }
-});
 
-function sectionCount(section: IpamSection): number {
-  switch (section) {
-    case "regions":
-      return data.value.regions.length;
-    case "cables":
-      return data.value.cables.length;
+  return typeof rawValue === "string" && rawValue ? rawValue : null;
+}
+
+function matchesResourceFilters(row: any): boolean {
+  const filters = queryFilters.value;
+
+  switch (resourceKey.value) {
+    case "datacenters":
+      return !filters.regionId || row.regionId === filters.regionId;
     case "racks":
-      return data.value.racks.length;
-    case "rentals":
-      return data.value.rentals.length;
-    case "devices":
-      return data.value.devices.length;
-    case "ipam":
-      return data.value.ipAddresses.length;
-    case "vpn":
-      return data.value.vpnConnections.length;
-    case "wifi":
-      return data.value.wifiNetworks.length;
+      return (!filters.regionId || row.regionId === filters.regionId) && (!filters.datacenterId || row.datacenterId === filters.datacenterId);
+    case "devices": {
+      const corporateVpnId = filters.corporateVpnId;
+      const vpnDevices = corporateVpnId ? corporateVpnDeviceMap.value[corporateVpnId] ?? [] : [];
+
+      return (
+        (!filters.regionId || row.regionId === filters.regionId) &&
+        (!filters.datacenterId || row.datacenterId === filters.datacenterId) &&
+        (!filters.rackId || row.rackId === filters.rackId) &&
+        (!corporateVpnId || vpnDevices.includes(row.id))
+      );
+    }
+    case "cables":
+      return (!filters.deviceId || row.deviceId === filters.deviceId) && (!filters.interfaceId || row.interfaceId === filters.interfaceId);
+    case "interfaces":
+      return (!filters.deviceId || row.deviceId === filters.deviceId) && (!filters.cableId || row.cableId === filters.cableId);
+    case "prefixes":
+      return (!filters.regionId || row.regionId === filters.regionId) && (!filters.datacenterId || row.datacenterId === filters.datacenterId);
+    case "ipAddresses":
+      return !filters.prefixId || row.prefixId === filters.prefixId;
     case "vlans":
-      return data.value.vlans.length;
-    case "vrfs":
-      return data.value.vrfs.length;
-    case "providers":
-      return data.value.providers.length;
-    case "vms":
-      return data.value.virtualMachines.length;
+      return (
+        (!filters.regionId || row.regionId === filters.regionId) &&
+        (!filters.datacenterId || row.datacenterId === filters.datacenterId) &&
+        (!filters.prefixId || row.prefixId === filters.prefixId)
+      );
+    case "vpnTunnels":
+      return (!filters.datacenterId || row.datacenterId === filters.datacenterId) && (!filters.deviceId || row.deviceId === filters.deviceId);
+    case "virtualMachines":
+      return (!filters.regionId || row.regionId === filters.regionId) && (!filters.datacenterId || row.datacenterId === filters.datacenterId);
     default:
-      return 0;
+      return true;
   }
 }
 
-function formatValue(value: unknown): string {
-  if (value === null || value === undefined || value === "") {
-    return "—";
+function searchValues(row: any): unknown[] {
+  switch (resourceKey.value) {
+    case "regions":
+      return [row.name, row.description, row.datacenterCount];
+    case "datacenters":
+      return [row.name, row.regionName, row.address, row.description];
+    case "racks":
+      return [row.name, row.regionName, row.datacenterName, row.identifier, row.description];
+    case "devices":
+      return [row.name, row.regionName, row.datacenterName, row.rackName, row.category, row.description];
+    case "cables":
+      return [row.name, row.deviceName, row.interfaceName, row.cableType, row.note];
+    case "interfaces":
+      return [row.name, row.deviceName, row.interfaceType, row.cableName, row.description];
+    case "prefixes":
+      return [row.prefix, row.regionName, row.datacenterName, row.description];
+    case "ipAddresses":
+      return [row.address, row.prefix, row.dnsName, row.vrf, row.service, row.description];
+    case "vlans":
+      return [row.number, row.name, row.regionName, row.datacenterName, row.prefix, row.description];
+    case "vpnTunnels":
+      return [row.name, row.datacenterName, row.deviceName, row.vpnType, row.description];
+    case "corporateVpns":
+      return [row.name, row.vpnType, row.deviceNames];
+    case "virtualMachines":
+      return [row.name, row.regionName, row.datacenterName, row.clusterName, row.primaryIpAddress, row.status, row.description];
+    default:
+      return [];
   }
-
-  if (typeof value === "boolean") {
-    return value ? "Да" : "Нет";
-  }
-
-  if (typeof value === "number") {
-    return value.toLocaleString("ru-RU");
-  }
-
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    if (!trimmed) {
-      return "—";
-    }
-
-    if (trimmed.includes("T")) {
-      const dateValue = Date.parse(trimmed);
-      if (!Number.isNaN(dateValue)) {
-        return new Date(dateValue).toLocaleString("ru-RU");
-      }
-    }
-
-    return trimmed;
-  }
-
-  return String(value);
 }
 
-function setDetail(kind: DetailKind, section: string, id: string, title: string, fields: Array<[string, unknown]>): void {
-  selectedDetail.value = {
-    kind,
-    section,
-    id,
-    title,
-    fields: fields.map(([label, value]) => ({
-      label,
-      value: formatValue(value)
-    }))
+function lookupName(filterKey: string, id: string): string {
+  const snapshot = workspaceStore.snapshot;
+
+  switch (filterKey) {
+    case "regionId":
+      return snapshot.regions.find((item) => item.id === id)?.name ?? id;
+    case "datacenterId":
+      return snapshot.datacenters.find((item) => item.id === id)?.name ?? id;
+    case "rackId":
+      return snapshot.racks.find((item) => item.id === id)?.name ?? id;
+    case "deviceId":
+      return snapshot.devices.find((item) => item.id === id)?.name ?? id;
+    case "interfaceId":
+      return snapshot.deviceInterfaces.find((item) => item.id === id)?.name ?? id;
+    case "cableId":
+      return snapshot.cables.find((item) => item.id === id)?.name ?? id;
+    case "prefixId":
+      return snapshot.prefixes.find((item) => item.id === id)?.prefix ?? id;
+    case "corporateVpnId":
+      return snapshot.corporateVpns.find((item) => item.id === id)?.name ?? id;
+    default:
+      return id;
+  }
+}
+
+function detailRoute(resource: WorkspaceResourceKey, id: string): RouteLocationRaw {
+  if (resource === "racks") {
+    return {
+      name: "rackDetails",
+      params: { id }
+    };
+  }
+
+  return {
+    name: "entityDetails",
+    params: {
+      resource,
+      id
+    }
   };
 }
 
-function isRowSelected(id: string): boolean {
-  return selectedDetail.value?.id === id;
+function filterRoute(routeName: string, filters: Record<string, string>): RouteLocationRaw {
+  return {
+    name: routeName,
+    query: filters
+  };
 }
 
-function openRegion(region: Region): void {
-  setDetail("region", "Регионы", region.id, region.name, [
-    ["Код", region.code],
-    ["Страна", region.country],
-    ["Город", region.city],
-    ["Адрес", region.address],
-    ["Родительский регион", region.parentRegionName]
-  ]);
+function toggleAllSelection() {
+  if (allVisibleSelected.value) {
+    selectedIds.value = [];
+    return;
+  }
+
+  selectedIds.value = visibleRows.value.map((row) => row.id);
 }
 
-function openCable(cable: Cable): void {
-  setDetail("cable", "Кабели", cable.id, cable.label, [
-    ["Источник", `${cable.sourceDevice}:${cable.sourcePort}`],
-    ["Назначение", `${cable.targetDevice}:${cable.targetPort}`],
-    ["Среда", cable.medium],
-    ["Длина, м", cable.lengthMeters],
-    ["Статус", cable.status]
-  ]);
+function toggleRowSelection(id: string) {
+  if (selectedRowSet.value.has(id)) {
+    selectedIds.value = selectedIds.value.filter((value) => value !== id);
+    return;
+  }
+
+  selectedIds.value = [...selectedIds.value, id];
 }
 
-function openRack(rack: Rack): void {
-  setDetail("rack", "Стойки", rack.id, rack.name, [
-    ["Регион", rack.regionName],
-    ["Ряд", rack.row],
-    ["Вместимость, U", rack.capacityUnits],
-    ["Занято, U", rack.occupiedUnits],
-    ["Свободно, U", rack.freeUnits]
-  ]);
+function openCreateForm() {
+  formMode.value = "create";
+  editingRow.value = null;
+  workspaceStore.errorMessage = null;
+  formOpen.value = true;
 }
 
-function openRental(rental: RentalService): void {
-  setDetail("rental", "Аренда", rental.id, rental.serviceName, [
-    ["Провайдер", rental.providerName],
-    ["Регион", rental.regionName],
-    ["Номер договора", rental.contractNumber],
-    ["Ежемесячная стоимость", `${rental.monthlyCost.toLocaleString("ru-RU")} ${rental.currency}`],
-    ["Окончание договора", rental.contractDueDate]
-  ]);
+function openEditForm(row: any) {
+  formMode.value = "edit";
+  editingRow.value = row;
+  workspaceStore.errorMessage = null;
+  formOpen.value = true;
 }
 
-function openDevice(device: NetworkDevice): void {
-  setDetail("device", "Устройства", device.id, device.name, [
-    ["Категория", device.category],
-    ["Вендор", device.vendor],
-    ["Модель", device.model],
-    ["Регион", device.regionName],
-    ["Стойка", device.rackName],
-    ["Управляющий IP", device.managementIp],
-    ["Статус", device.status]
-  ]);
+async function onFormSaved(payload: { createdId: string | null; updated: boolean }) {
+  formOpen.value = false;
+
+  if (!payload.updated && payload.createdId) {
+    noticeMessage.value = "Элемент добавлен.";
+    await router.push(detailRoute(resourceKey.value, payload.createdId));
+    return;
+  }
+
+  noticeMessage.value = payload.updated ? "Элемент обновлен." : noticeMessage.value;
 }
 
-function openInterface(iface: DeviceInterface): void {
-  setDetail("interface", "Интерфейсы", iface.id, `${iface.deviceName} ${iface.name}`, [
-    ["Устройство", iface.deviceName],
-    ["Интерфейс", iface.name],
-    ["Тип", iface.interfaceType],
-    ["Скорость, Mbps", iface.speedMbps],
-    ["Состояние", iface.isUp ? "UP" : "DOWN"],
-    ["Подключение", iface.connectedTo]
-  ]);
+function askDelete(ids: string[], titleValue: string) {
+  deleteDialogIds.value = ids;
+  deleteDialogTitle.value = titleValue;
+  deleteDialogOpen.value = true;
 }
 
-function openPower(feed: DevicePowerFeed): void {
-  setDetail("power", "Питание", feed.id, `${feed.deviceName} ${feed.feedName}`, [
-    ["Устройство", feed.deviceName],
-    ["Линия", feed.feedName],
-    ["Источник", feed.source],
-    ["Напряжение, В", feed.voltage],
-    ["Мощность, Вт", feed.powerWatts],
-    ["Резервирование", feed.isRedundant]
-  ]);
+function deleteSelected() {
+  if (!selectedIds.value.length) {
+    return;
+  }
+
+  askDelete([...selectedIds.value], `Удалить выбранные элементы из раздела \"${title.value}\"?`);
 }
 
-function selectPrefix(prefix: Prefix): void {
-  selectedPrefixId.value = prefix.id;
-  setDetail("prefix", "Префиксы", prefix.id, prefix.cidr, [
-    ["VRF", prefix.vrfName],
-    ["VLAN", prefix.vlanNumber],
-    ["Площадка", prefix.site],
-    ["Арендатор", prefix.tenant],
-    ["Статус", prefix.status],
-    ["Использовано", `${prefix.usedAddresses}/${prefix.totalAddresses}`],
-    ["Утилизация, %", prefix.utilizationPercent]
-  ]);
+function deleteSingle(row: any) {
+  const rowName = columns.value[0]?.value(row) ?? row.id;
+  askDelete([row.id], `Удалить \"${rowName}\"?`);
 }
 
-function openIpAddress(ip: IpAddress): void {
-  setDetail("ip", "IP-адреса", ip.id, ip.address, [
-    ["Префикс", ip.prefixCidr],
-    ["VRF", ip.vrfName],
-    ["Роль", ip.role],
-    ["Статус", ip.status],
-    ["DNS", ip.dnsName],
-    ["Описание", ip.description]
-  ]);
+function closeDeleteDialog() {
+  deleteDialogOpen.value = false;
 }
 
-function openVpn(vpn: VpnConnection): void {
-  setDetail("vpn", "VPN", vpn.id, vpn.name, [
-    ["Тип", vpn.vpnType],
-    ["Локальный endpoint", vpn.localEndpoint],
-    ["Удаленный endpoint", vpn.remoteEndpoint],
-    ["Регион", vpn.regionName],
-    ["Статус", vpn.status]
-  ]);
+async function confirmDelete() {
+  if (!deleteDialogIds.value.length) {
+    deleteDialogOpen.value = false;
+    return;
+  }
+
+  const deletedCount = await workspaceStore.bulkDelete(resourceKey.value, deleteDialogIds.value);
+  selectedIds.value = selectedIds.value.filter((value) => !deleteDialogIds.value.includes(value));
+  noticeMessage.value = deletedCount > 0 ? `Удалено элементов: ${deletedCount}.` : "Удаление не выполнено.";
+  deleteDialogOpen.value = false;
 }
 
-function openWifi(wifi: WifiNetwork): void {
-  setDetail("wifi", "Wi-Fi", wifi.id, wifi.ssid, [
-    ["Регион", wifi.regionName],
-    ["Безопасность", wifi.security],
-    ["VLAN", wifi.vlanNumber],
-    ["Контроллер", wifi.controller],
-    ["Зона покрытия", wifi.coverageZone]
-  ]);
+function clearSingleFilter(filterKey: string) {
+  const nextQuery = { ...route.query };
+  delete nextQuery[filterKey];
+  router.push({ name: route.name ?? "prefixes", query: nextQuery });
 }
 
-function openVlan(vlan: Vlan): void {
-  setDetail("vlan", "VLAN", vlan.id, `${vlan.number} ${vlan.name}`, [
-    ["ID", vlan.number],
-    ["Название", vlan.name],
-    ["Площадка", vlan.site],
-    ["VRF", vlan.vrfName],
-    ["Описание", vlan.description]
-  ]);
+function clearAllFilters() {
+  router.push({ name: route.name ?? "prefixes" });
 }
 
-function openVrf(vrf: Vrf): void {
-  setDetail("vrf", "VRF", vrf.id, vrf.name, [
-    ["RD", vrf.routeDistinguisher],
-    ["Описание", vrf.description]
-  ]);
-}
+function exportRows() {
+  const exportSource = selectedIds.value.length
+    ? visibleRows.value.filter((row) => selectedRowSet.value.has(row.id))
+    : visibleRows.value;
 
-function openProvider(provider: Provider): void {
-  setDetail("provider", "Провайдеры", provider.id, provider.name, [
-    ["Тип сервиса", provider.serviceType],
-    ["Эл. почта", provider.contactEmail],
-    ["Телефон", provider.phone]
-  ]);
+  exportTableToExcel({
+    fileName: buildDatedExcelFileName(
+      selectedIds.value.length
+        ? `IPAM_${resourceKey.value}_selected`
+        : `IPAM_${resourceKey.value}_all`
+    ),
+    sheetName: exportTitle.value,
+    headers: columns.value.map((column) => column.label),
+    rows: exportSource.map((row) => columns.value.map((column) => column.value(row)))
+  });
 }
-
-function openVm(vm: VirtualMachine): void {
-  setDetail("vm", "Виртуальные машины", vm.id, vm.name, [
-    ["Кластер", vm.cluster],
-    ["Регион", vm.regionName],
-    ["Процессор", `${vm.cpu} vCPU`],
-    ["Память", `${vm.memoryGb} GB`],
-    ["Провайдер", vm.providerName],
-    ["Основной IP", vm.primaryIpAddress],
-    ["Статус", vm.status]
-  ]);
-}
-
-function openDeviceInterfacesTab(): void {
-  activeSection.value = "devices";
-  activeDeviceSection.value = "interfaces";
-}
-
-function openDevicePowerTab(): void {
-  activeSection.value = "devices";
-  activeDeviceSection.value = "power";
-}
-
-function openIpamTab(): void {
-  activeSection.value = "ipam";
-}
-
-onMounted(async () => {
-  loading.value = true;
-  snapshot.value = await getIpamSnapshot();
-  loading.value = false;
-});
 </script>
 
 <template>
   <section class="page">
-    <header class="header">
+    <header class="page-header">
+      <h3>{{ title }}</h3>
+
+      <div class="toolbar-actions">
+        <button type="button" class="action-button ghost" @click="exportRows">Экспорт</button>
+        <button type="button" class="action-button danger" :disabled="!selectedCount || workspaceStore.deleting" @click="deleteSelected">
+          Удалить выбранные
+        </button>
+        <button type="button" class="action-button" :disabled="workspaceStore.creating" @click="openCreateForm">
+          {{ workspaceStore.creating ? "Сохранение..." : "Добавить" }}
+        </button>
+      </div>
     </header>
 
-    <nav class="section-tabs">
-      <button
-        v-for="section in sectionItems"
-        :key="section.id"
-        :class="{ active: activeSection === section.id }"
-        @click="activeSection = section.id"
-        type="button"
-      >
-        <span>{{ section.title }}</span>
-        <small>{{ section.subtitle }}</small>
-        <em>{{ sectionCount(section.id) }}</em>
-      </button>
-    </nav>
-
-    <div v-if="loading" class="loading">Загрузка данных IPAM...</div>
-
-    <div v-else class="layout">
-      <article class="panel">
-        <section v-if="activeSection === 'regions'">
-          <h3>Регионы</h3>
-          <p v-if="!data.regions.length" class="empty">Нет данных по регионам.</p>
-          <table v-else>
-            <thead>
-              <tr><th>Название</th><th>Код</th><th>Город</th><th>Адрес</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="region in data.regions"
-                :key="region.id"
-                :class="{ active: isRowSelected(region.id) }"
-                @click="openRegion(region)"
-              >
-                <td>{{ region.name }}</td>
-                <td class="mono">{{ region.code }}</td>
-                <td>{{ region.city }}</td>
-                <td>{{ region.address }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-
-        <section v-if="activeSection === 'cables'">
-          <h3>Кабели</h3>
-          <p v-if="!data.cables.length" class="empty">Нет данных по кабелям.</p>
-          <table v-else>
-            <thead>
-              <tr><th>Метка</th><th>Откуда</th><th>Куда</th><th>Среда</th><th>Длина</th><th>Статус</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="cable in data.cables"
-                :key="cable.id"
-                :class="{ active: isRowSelected(cable.id) }"
-                @click="openCable(cable)"
-              >
-                <td class="mono">{{ cable.label }}</td>
-                <td>{{ cable.sourceDevice }}:{{ cable.sourcePort }}</td>
-                <td>{{ cable.targetDevice }}:{{ cable.targetPort }}</td>
-                <td>{{ cable.medium }}</td>
-                <td>{{ cable.lengthMeters }} м</td>
-                <td>{{ cable.status }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-
-        <section v-if="activeSection === 'racks'">
-          <h3>Стойки</h3>
-          <p v-if="!data.racks.length" class="empty">Нет данных по стойкам.</p>
-          <table v-else>
-            <thead>
-              <tr><th>Имя</th><th>Регион</th><th>Ряд</th><th>Занято</th><th>Свободно</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="rack in data.racks"
-                :key="rack.id"
-                :class="{ active: isRowSelected(rack.id) }"
-                @click="openRack(rack)"
-              >
-                <td>{{ rack.name }}</td>
-                <td>{{ rack.regionName }}</td>
-                <td>{{ rack.row }}</td>
-                <td>{{ rack.occupiedUnits }}/{{ rack.capacityUnits }} U</td>
-                <td>{{ rack.freeUnits }} U</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-
-        <section v-if="activeSection === 'rentals'">
-          <h3>Аренда</h3>
-          <p v-if="!data.rentals.length" class="empty">Нет данных по аренде.</p>
-          <table v-else>
-            <thead>
-              <tr><th>Сервис</th><th>Провайдер</th><th>Регион</th><th>Договор</th><th>Стоимость</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="rental in data.rentals"
-                :key="rental.id"
-                :class="{ active: isRowSelected(rental.id) }"
-                @click="openRental(rental)"
-              >
-                <td>{{ rental.serviceName }}</td>
-                <td>{{ rental.providerName }}</td>
-                <td>{{ rental.regionName }}</td>
-                <td class="mono">{{ rental.contractNumber }}</td>
-                <td>{{ rental.monthlyCost.toLocaleString("ru-RU") }} {{ rental.currency }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-
-        <section v-if="activeSection === 'devices'">
-          <h3>Устройства сети</h3>
-          <div class="subtabs">
-            <button :class="{ active: activeDeviceSection === 'devices' }" @click="activeDeviceSection = 'devices'" type="button">Устройства</button>
-            <button :class="{ active: activeDeviceSection === 'interfaces' }" @click="activeDeviceSection = 'interfaces'" type="button">Интерфейсы</button>
-            <button :class="{ active: activeDeviceSection === 'power' }" @click="activeDeviceSection = 'power'" type="button">Питание</button>
-          </div>
-
-          <table v-if="activeDeviceSection === 'devices' && data.devices.length">
-            <thead>
-              <tr><th>Устройство</th><th>Категория</th><th>Модель</th><th>Регион</th><th>Управляющий IP</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="device in data.devices"
-                :key="device.id"
-                :class="{ active: isRowSelected(device.id) }"
-                @click="openDevice(device)"
-              >
-                <td>{{ device.name }}</td>
-                <td>{{ device.category }}</td>
-                <td>{{ device.vendor }} {{ device.model }}</td>
-                <td>{{ device.regionName }}</td>
-                <td class="mono">{{ device.managementIp }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-if="activeDeviceSection === 'devices' && !data.devices.length" class="empty">Нет данных по устройствам.</p>
-
-          <table v-if="activeDeviceSection === 'interfaces' && data.deviceInterfaces.length">
-            <thead>
-              <tr><th>Устройство</th><th>Интерфейс</th><th>Тип</th><th>Скорость</th><th>Состояние</th><th>Подключение</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="iface in data.deviceInterfaces"
-                :key="iface.id"
-                :class="{ active: isRowSelected(iface.id) }"
-                @click="openInterface(iface)"
-              >
-                <td>{{ iface.deviceName }}</td>
-                <td class="mono">{{ iface.name }}</td>
-                <td>{{ iface.interfaceType }}</td>
-                <td>{{ iface.speedMbps }} Mbps</td>
-                <td>{{ iface.isUp ? "UP" : "DOWN" }}</td>
-                <td>{{ iface.connectedTo || "—" }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-if="activeDeviceSection === 'interfaces' && !data.deviceInterfaces.length" class="empty">Нет данных по интерфейсам.</p>
-
-          <table v-if="activeDeviceSection === 'power' && data.devicePowerFeeds.length">
-            <thead>
-              <tr><th>Устройство</th><th>Линия</th><th>Источник</th><th>Напряжение</th><th>Мощность</th><th>Резерв</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="feed in data.devicePowerFeeds"
-                :key="feed.id"
-                :class="{ active: isRowSelected(feed.id) }"
-                @click="openPower(feed)"
-              >
-                <td>{{ feed.deviceName }}</td>
-                <td>{{ feed.feedName }}</td>
-                <td>{{ feed.source }}</td>
-                <td>{{ feed.voltage }} В</td>
-                <td>{{ feed.powerWatts }} Вт</td>
-                <td>{{ feed.isRedundant ? "Да" : "Нет" }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-if="activeDeviceSection === 'power' && !data.devicePowerFeeds.length" class="empty">Нет данных по питанию.</p>
-        </section>
-
-        <section v-if="activeSection === 'ipam'">
-          <h3>IP-адреса / Префиксы</h3>
-          <p class="note">Префикс выступает родительской сущностью для IP-адресов.</p>
-          <div class="ip-layout">
-            <div>
-              <h4>Префиксы</h4>
-              <p v-if="!data.prefixes.length" class="empty">Нет данных по префиксам.</p>
-              <table v-else>
-                <thead>
-                  <tr><th>Префикс</th><th>VRF</th><th>Площадка</th><th>Использование</th></tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="prefix in data.prefixes"
-                    :key="prefix.id"
-                    :class="{ active: selectedPrefixId === prefix.id || isRowSelected(prefix.id) }"
-                    @click="selectPrefix(prefix)"
-                  >
-                    <td class="mono">{{ prefix.cidr }}</td>
-                    <td>{{ prefix.vrfName }}</td>
-                    <td>{{ prefix.site }}</td>
-                    <td>{{ prefix.usedAddresses }}/{{ prefix.totalAddresses }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div>
-              <h4>IP-адреса <span v-if="selectedPrefix" class="mono">{{ selectedPrefix.cidr }}</span></h4>
-              <p v-if="!filteredIpAddresses.length" class="empty">Нет IP-адресов для выбранного префикса.</p>
-              <table v-else>
-                <thead>
-                  <tr><th>Адрес</th><th>Роль</th><th>Статус</th><th>DNS</th></tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="ip in filteredIpAddresses"
-                    :key="ip.id"
-                    :class="{ active: isRowSelected(ip.id) }"
-                    @click="openIpAddress(ip)"
-                  >
-                    <td class="mono">{{ ip.address }}</td>
-                    <td>{{ ip.role }}</td>
-                    <td>{{ ip.status }}</td>
-                    <td>{{ ip.dnsName || "—" }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <section v-if="activeSection === 'vpn'">
-          <h3>VPN</h3>
-          <p v-if="!data.vpnConnections.length" class="empty">Нет данных по VPN.</p>
-          <table v-else>
-            <thead>
-              <tr><th>Название</th><th>Тип</th><th>Локальный endpoint</th><th>Удаленный endpoint</th><th>Статус</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="vpn in data.vpnConnections"
-                :key="vpn.id"
-                :class="{ active: isRowSelected(vpn.id) }"
-                @click="openVpn(vpn)"
-              >
-                <td>{{ vpn.name }}</td>
-                <td>{{ vpn.vpnType }}</td>
-                <td class="mono">{{ vpn.localEndpoint }}</td>
-                <td class="mono">{{ vpn.remoteEndpoint }}</td>
-                <td>{{ vpn.status }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-
-        <section v-if="activeSection === 'wifi'">
-          <h3>Wi-Fi</h3>
-          <p v-if="!data.wifiNetworks.length" class="empty">Нет данных по Wi-Fi.</p>
-          <table v-else>
-            <thead>
-              <tr><th>SSID</th><th>Регион</th><th>Безопасность</th><th>VLAN</th><th>Контроллер</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="wifi in data.wifiNetworks"
-                :key="wifi.id"
-                :class="{ active: isRowSelected(wifi.id) }"
-                @click="openWifi(wifi)"
-              >
-                <td>{{ wifi.ssid }}</td>
-                <td>{{ wifi.regionName }}</td>
-                <td>{{ wifi.security }}</td>
-                <td>{{ wifi.vlanNumber ?? "—" }}</td>
-                <td>{{ wifi.controller }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-
-        <section v-if="activeSection === 'vlans'">
-          <h3>VLAN</h3>
-          <p v-if="!data.vlans.length" class="empty">Нет данных по VLAN.</p>
-          <table v-else>
-            <thead>
-              <tr><th>ID</th><th>Название</th><th>Площадка</th><th>VRF</th><th>Описание</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="vlan in data.vlans"
-                :key="vlan.id"
-                :class="{ active: isRowSelected(vlan.id) }"
-                @click="openVlan(vlan)"
-              >
-                <td>{{ vlan.number }}</td>
-                <td>{{ vlan.name }}</td>
-                <td>{{ vlan.site }}</td>
-                <td>{{ vlan.vrfName ?? "—" }}</td>
-                <td>{{ vlan.description }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-
-        <section v-if="activeSection === 'vrfs'">
-          <h3>VRF</h3>
-          <p v-if="!data.vrfs.length" class="empty">Нет данных по VRF.</p>
-          <table v-else>
-            <thead>
-              <tr><th>Название</th><th>RD</th><th>Описание</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="vrf in data.vrfs"
-                :key="vrf.id"
-                :class="{ active: isRowSelected(vrf.id) }"
-                @click="openVrf(vrf)"
-              >
-                <td>{{ vrf.name }}</td>
-                <td class="mono">{{ vrf.routeDistinguisher }}</td>
-                <td>{{ vrf.description }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-
-        <section v-if="activeSection === 'providers'">
-          <h3>Провайдеры</h3>
-          <p v-if="!data.providers.length" class="empty">Нет данных по провайдерам.</p>
-          <table v-else>
-            <thead>
-              <tr><th>Название</th><th>Тип</th><th>Email</th><th>Телефон</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="provider in data.providers"
-                :key="provider.id"
-                :class="{ active: isRowSelected(provider.id) }"
-                @click="openProvider(provider)"
-              >
-                <td>{{ provider.name }}</td>
-                <td>{{ provider.serviceType }}</td>
-                <td>{{ provider.contactEmail }}</td>
-                <td>{{ provider.phone }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-
-        <section v-if="activeSection === 'vms'">
-          <h3>VM's</h3>
-          <p v-if="!data.virtualMachines.length" class="empty">Нет данных по виртуальным машинам.</p>
-          <table v-else>
-            <thead>
-              <tr><th>Имя</th><th>Кластер</th><th>Регион</th><th>Ресурсы</th><th>Основной IP</th><th>Статус</th></tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="vm in data.virtualMachines"
-                :key="vm.id"
-                :class="{ active: isRowSelected(vm.id) }"
-                @click="openVm(vm)"
-              >
-                <td>{{ vm.name }}</td>
-                <td>{{ vm.cluster }}</td>
-                <td>{{ vm.regionName }}</td>
-                <td>{{ vm.cpu }} vCPU / {{ vm.memoryGb }} GB</td>
-                <td class="mono">{{ vm.primaryIpAddress ?? "—" }}</td>
-                <td>{{ vm.status }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-      </article>
-
-      <aside class="details">
-        <h3>Характеристики элемента</h3>
-        <p class="note">Нажмите на строку в таблице, чтобы увидеть карточку.</p>
-
-        <div v-if="selectedDetail" class="card">
-          <p class="card-section">{{ selectedDetail.section }}</p>
-          <h4>{{ selectedDetail.title }}</h4>
-          <dl>
-            <template v-for="field in selectedDetail.fields" :key="field.label">
-              <dt>{{ field.label }}</dt>
-              <dd>{{ field.value }}</dd>
-            </template>
-          </dl>
-
-          <div class="actions">
-            <button v-if="selectedDetail.kind === 'device'" type="button" @click="openDeviceInterfacesTab">К интерфейсам</button>
-            <button v-if="selectedDetail.kind === 'device'" type="button" @click="openDevicePowerTab">К питанию</button>
-            <button v-if="selectedDetail.kind === 'ip' || selectedDetail.kind === 'prefix' || selectedDetail.kind === 'vlan' || selectedDetail.kind === 'vrf'" type="button" @click="openIpamTab">К разделу IPAM</button>
-          </div>
+    <div class="panel">
+      <div class="table-toolbar">
+        <div class="meta">
+          <span class="count-pill">Всего объектов: {{ totalCount }}</span>
+          <span class="count-pill">Показано: {{ visibleRows.length }}</span>
+          <span v-if="selectedCount" class="count-pill selected-pill">Выбрано: {{ selectedCount }}</span>
         </div>
 
-        <div v-else class="empty-card">Карточка пока не выбрана.</div>
-      </aside>
+        <div class="search-row">
+          <input v-model="tableQuery" type="search" placeholder="Быстрый поиск по таблице" />
+          <button v-if="activeFilterChips.length" type="button" class="clear-button" @click="clearAllFilters">Сбросить фильтры</button>
+        </div>
+      </div>
+
+      <div v-if="activeFilterChips.length" class="chips">
+        <button v-for="chip in activeFilterChips" :key="chip.key" type="button" class="chip" @click="clearSingleFilter(chip.key)">
+          {{ chip.label }}
+        </button>
+      </div>
+
+      <div v-if="noticeMessage" class="notice">
+        {{ noticeMessage }}
+      </div>
+
+      <div v-if="workspaceStore.loading" class="loading">
+        Загрузка таблицы...
+      </div>
+
+      <div v-else-if="!visibleRows.length" class="empty">
+        По текущим фильтрам и поиску данные не найдены.
+      </div>
+
+      <div v-else class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th class="checkbox-cell">
+                <input :checked="allVisibleSelected" type="checkbox" @change="toggleAllSelection" />
+              </th>
+              <th
+                v-for="column in columns"
+                :key="column.key"
+                :class="column.className"
+              >
+                {{ column.label }}
+              </th>
+              <th class="actions-cell">Действия</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            <tr
+              v-for="row in visibleRows"
+              :key="row.id"
+            >
+              <td class="checkbox-cell">
+                <input
+                  :checked="selectedRowSet.has(row.id)"
+                  type="checkbox"
+                  @change="toggleRowSelection(row.id)"
+                />
+              </td>
+
+              <td
+                v-for="column in columns"
+                :key="column.key"
+                :class="column.className"
+              >
+                <RouterLink
+                  v-if="column.link && column.link(row)"
+                  :to="column.link(row)!"
+                  class="table-link"
+                >
+                  {{ column.value(row) }}
+                </RouterLink>
+                <span v-else>{{ column.value(row) }}</span>
+              </td>
+
+              <td class="actions-cell">
+                <button type="button" class="icon-button" title="Редактировать" @click="openEditForm(row)">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 16.5V20h3.5L18 9.5 14.5 6 4 16.5Z" />
+                    <path d="M13.5 7 17 10.5" />
+                  </svg>
+                </button>
+
+                <button type="button" class="icon-button danger-icon" title="Удалить" @click="deleteSingle(row)">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 7h14" />
+                    <path d="M10 11v6" />
+                    <path d="M14 11v6" />
+                    <path d="M8 7l1-2h6l1 2" />
+                    <path d="M7 7l1 12h8l1-12" />
+                  </svg>
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
+
+    <IpamEntityFormModal
+      :open="formOpen"
+      :mode="formMode"
+      :resource="resourceKey"
+      :row="editingRow"
+      :title="title"
+      @close="formOpen = false"
+      @saved="onFormSaved"
+    />
+
+    <DeleteConfirmModal
+      :open="deleteDialogOpen"
+      :title="deleteDialogTitle"
+      :loading="workspaceStore.deleting"
+      @close="closeDeleteDialog"
+      @confirm="confirmDelete"
+    />
   </section>
 </template>
 
 <style scoped>
 .page {
-  padding: 0.4rem 0.2rem;
-}
-
-.header {
-  margin-bottom: 0.85rem;
-}
-
-.eyebrow {
-  margin: 0;
-  font-family: var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.12rem;
-  font-size: 0.72rem;
-  color: var(--accent-cyan-soft);
-}
-
-h2 {
-  margin: 0.35rem 0 0.2rem;
-}
-
-.subtitle {
-  margin: 0;
-  color: var(--text-subtle);
-  max-width: 880px;
-}
-
-.section-tabs {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 0.5rem;
-}
-
-.section-tabs button {
-  text-align: left;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 0.7rem;
-  background: rgba(5, 17, 31, 0.75);
-  color: var(--text-main);
-  padding: 0.5rem 0.65rem;
-  display: grid;
-  gap: 0.12rem;
-  cursor: pointer;
-}
-
-.section-tabs button span {
-  font-weight: 600;
-}
-
-.section-tabs button small {
-  color: var(--text-subtle);
-  font-size: 0.72rem;
-}
-
-.section-tabs button em {
-  font-style: normal;
-  font-family: var(--font-mono);
-  color: var(--accent-cyan-soft);
-  font-size: 0.72rem;
-}
-
-.section-tabs button.active {
-  border-color: rgba(6, 182, 212, 0.45);
-  background: linear-gradient(130deg, rgba(6, 182, 212, 0.18), rgba(250, 204, 21, 0.14));
-}
-
-.loading {
-  margin-top: 1rem;
-  padding: 0.9rem;
-  border-radius: 0.75rem;
-  background: rgba(255, 255, 255, 0.03);
-}
-
-.layout {
-  margin-top: 0.85rem;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 0.75rem;
-  align-items: start;
-}
-
-.panel {
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 0.9rem;
-  padding: 0.85rem;
-  background: linear-gradient(160deg, rgba(8, 28, 52, 0.85), rgba(6, 17, 31, 0.8));
   min-width: 0;
 }
 
-.panel h3 {
-  margin: 0;
-}
-
-.note {
-  margin: 0.45rem 0 0.7rem;
-  color: var(--text-subtle);
-}
-
-.empty {
-  margin: 0.8rem 0 0.4rem;
-  color: var(--text-subtle);
-}
-
-.subtabs {
+.page-header {
   display: flex;
-  gap: 0.45rem;
-  margin: 0.65rem 0;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
   flex-wrap: wrap;
 }
 
-.subtabs button {
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 0.55rem;
-  background: rgba(255, 255, 255, 0.04);
+h3 {
+  margin: 0;
+  font-size: 1.55rem;
+}
+
+.toolbar-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.action-button,
+.clear-button {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0.72rem;
+  padding: 0.66rem 0.88rem;
   color: var(--text-main);
-  padding: 0.35rem 0.65rem;
+  background: rgba(255, 255, 255, 0.04);
   cursor: pointer;
+  font: inherit;
 }
 
-.subtabs button.active {
-  border-color: rgba(6, 182, 212, 0.45);
-  background: rgba(6, 182, 212, 0.2);
+.action-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
-.ip-layout {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.9rem;
+.action-button.ghost {
+  background: rgba(6, 182, 212, 0.12);
 }
 
-.ip-layout h4 {
-  margin: 0 0 0.55rem;
+.action-button.danger {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.2);
+}
+
+.panel {
+  border: 1px solid rgba(103, 232, 249, 0.1);
+  border-radius: 1rem;
+  padding: 0.85rem;
+  background: linear-gradient(180deg, rgba(5, 17, 31, 0.88), rgba(3, 11, 22, 0.92));
+}
+
+.table-toolbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.meta,
+.search-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.count-pill {
+  border-radius: 999px;
+  padding: 0.32rem 0.7rem;
+  font-size: 0.82rem;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-subtle);
+}
+
+.selected-pill {
+  background: rgba(6, 182, 212, 0.16);
+  color: var(--accent-cyan-soft);
+}
+
+.search-row input {
+  min-width: 260px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 0.72rem;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-main);
+  padding: 0.68rem 0.82rem;
+  font: inherit;
+}
+
+.chips {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+}
+
+.chip {
+  border: 1px solid rgba(6, 182, 212, 0.24);
+  border-radius: 999px;
+  background: rgba(6, 182, 212, 0.12);
+  color: var(--text-main);
+  padding: 0.34rem 0.72rem;
+  cursor: pointer;
+  font: inherit;
+}
+
+.notice,
+.loading,
+.empty {
+  margin-top: 0.75rem;
+  border-radius: 0.8rem;
+  padding: 0.78rem 0.9rem;
+}
+
+.notice {
+  border: 1px solid rgba(6, 182, 212, 0.16);
+  background: rgba(6, 182, 212, 0.08);
+}
+
+.loading,
+.empty {
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-subtle);
+}
+
+.table-wrap {
+  margin-top: 0.75rem;
+  overflow-x: auto;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 0.9rem;
 }
 
 table {
@@ -958,134 +791,81 @@ table {
 
 th,
 td {
+  padding: 0.72rem 0.75rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   text-align: left;
-  padding: 0.54rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   vertical-align: top;
+  white-space: nowrap;
 }
 
 th {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
-  letter-spacing: 0.06rem;
+  letter-spacing: 0.08rem;
   color: var(--text-subtle);
-}
-
-tbody tr {
-  cursor: pointer;
 }
 
 tbody tr:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.03);
 }
 
-tbody tr.active {
-  background: rgba(6, 182, 212, 0.2);
+.checkbox-cell,
+.actions-cell {
+  width: 1%;
 }
 
-.mono {
+.mono-cell {
   font-family: var(--font-mono);
 }
 
-.details {
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 0.9rem;
-  padding: 0.85rem;
-  background: linear-gradient(160deg, rgba(10, 30, 54, 0.86), rgba(5, 15, 28, 0.85));
-  position: sticky;
-  top: 0.8rem;
-}
-
-.details h3 {
-  margin: 0;
-}
-
-.card {
-  margin-top: 0.7rem;
-}
-
-.card-section {
-  margin: 0;
+.table-link {
   color: var(--accent-cyan-soft);
-  font-family: var(--font-mono);
-  text-transform: uppercase;
-  font-size: 0.7rem;
-  letter-spacing: 0.08rem;
+  text-decoration: none;
 }
 
-.card h4 {
-  margin: 0.3rem 0 0.65rem;
-  word-break: break-word;
+.table-link:hover {
+  text-decoration: underline;
 }
 
-dl {
-  display: grid;
-  gap: 0.42rem;
-  margin: 0;
+.actions-cell {
+  display: table-cell;
 }
 
-dt {
-  color: var(--text-subtle);
-  font-size: 0.75rem;
-}
-
-dd {
-  margin: 0;
-  font-size: 0.95rem;
-  line-height: 1.35;
-}
-
-.actions {
-  display: flex;
-  gap: 0.45rem;
-  flex-wrap: wrap;
-  margin-top: 0.8rem;
-}
-
-.actions button {
-  border: 1px solid rgba(255, 255, 255, 0.16);
+.icon-button {
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 0.55rem;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.03);
   color: var(--text-main);
-  padding: 0.35rem 0.6rem;
   cursor: pointer;
+  margin-right: 0.28rem;
 }
 
-.actions button:hover {
-  border-color: rgba(6, 182, 212, 0.45);
+.icon-button svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
 }
 
-.empty-card {
-  margin-top: 0.7rem;
-  border: 1px dashed rgba(255, 255, 255, 0.16);
-  border-radius: 0.7rem;
-  padding: 0.75rem;
-  color: var(--text-subtle);
-}
-
-@media (max-width: 1380px) {
-  .layout {
-    grid-template-columns: 1fr;
-  }
-
-  .details {
-    position: static;
-  }
+.danger-icon {
+  color: #fda4af;
+  border-color: rgba(239, 68, 68, 0.2);
 }
 
 @media (max-width: 900px) {
-  .section-tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .search-row input {
+    min-width: 0;
+    width: 100%;
   }
 
-  .ip-layout {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 640px) {
-  .section-tabs {
-    grid-template-columns: 1fr;
+  .toolbar-actions,
+  .search-row {
+    width: 100%;
   }
 }
 </style>

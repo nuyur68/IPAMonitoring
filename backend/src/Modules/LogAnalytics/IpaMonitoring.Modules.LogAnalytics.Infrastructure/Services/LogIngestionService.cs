@@ -13,12 +13,16 @@ namespace IpaMonitoring.Modules.LogAnalytics.Infrastructure.Services;
 public sealed class LogIngestionService(
     IDateTimeProvider dateTimeProvider,
     ClickHouseLogsClient clickHouseLogsClient,
+    ILogCorrelationService correlationService,
+    ILogAiAnalyzer aiAnalyzer,
+    ILogLearningService learningService,
     IDistributedCache distributedCache,
     ILogger<LogIngestionService> logger) : ILogIngestionService
 {
     public async Task<IngestionResultDto> IngestAsync(
         string source,
         IReadOnlyCollection<string> lines,
+        LogIngestContextDto? context = null,
         Guid? batchId = null,
         DateTimeOffset? enqueuedAt = null,
         CancellationToken cancellationToken = default)
@@ -40,7 +44,86 @@ public sealed class LogIngestionService(
                 continue;
             }
 
-            parsedEvents.Add(RawLogParser.Parse(normalizedSource, line, dateTimeProvider.UtcNow));
+            var parsed = RawLogParser.Parse(
+                normalizedSource,
+                line,
+                dateTimeProvider.UtcNow,
+                context?.VendorHint);
+
+            var tags = new Dictionary<string, string>(parsed.Tags, StringComparer.OrdinalIgnoreCase);
+            if (context?.Metadata is not null)
+            {
+                foreach (var (key, value) in context.Metadata)
+                {
+                    if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(value))
+                    {
+                        continue;
+                    }
+
+                    tags[key.Trim()] = value.Trim();
+                }
+            }
+
+            var effectiveHostname = parsed.Hostname ?? context?.Hostname ?? context?.DeviceHint;
+            var effectiveSourceIp = parsed.DeviceIp ?? context?.SourceIp;
+
+            var learnedPattern = await learningService.TryMatchAsync(
+                parsed.Message,
+                parsed.Vendor,
+                parsed.Parser,
+                cancellationToken);
+
+            var aiInsight = learnedPattern is not null
+                ? new LogAiInsight(
+                    learnedPattern.Category,
+                    learnedPattern.Summary,
+                    "Применен обученный шаблон. Подтвердите корректность и обновите правила при необходимости.",
+                    Math.Clamp(learnedPattern.Confidence, 0.1, 1.0),
+                    $"learned-pattern:{learnedPattern.HitCount}")
+                : ToDomainInsight(await aiAnalyzer.AnalyzeAsync(
+                    new LogAiAnalyzeInputDto(
+                        normalizedSource,
+                        parsed.Message,
+                        parsed.Severity,
+                        parsed.Vendor,
+                        parsed.Parser,
+                        parsed.EventCode,
+                        effectiveHostname,
+                        effectiveSourceIp,
+                        tags),
+                    cancellationToken));
+
+            var correlation = await correlationService.CorrelateAsync(
+                normalizedSource,
+                parsed.Message,
+                effectiveHostname,
+                effectiveSourceIp,
+                tags,
+                cancellationToken);
+
+            parsedEvents.Add(new LogEvent(
+                Guid.NewGuid(),
+                parsed.Timestamp,
+                normalizedSource,
+                parsed.Severity,
+                parsed.Vendor,
+                parsed.Parser,
+                parsed.EventCode,
+                effectiveHostname,
+                effectiveSourceIp,
+                parsed.Message,
+                new LogCorrelationInfo(
+                    correlation.DeviceId,
+                    correlation.DeviceName,
+                    correlation.RegionName,
+                    correlation.DatacenterName,
+                    correlation.RackName,
+                    correlation.IpAddress,
+                    correlation.Prefix,
+                    correlation.Confidence,
+                    correlation.Strategy),
+                aiInsight,
+                tags));
         }
 
         var stored = await clickHouseLogsClient.InsertEventsAsync(parsedEvents, cancellationToken);
@@ -89,5 +172,15 @@ public sealed class LogIngestionService(
         }
 
         return new IngestionResultDto(lines.Count, parsedEvents.Count, stored, dropped);
+    }
+
+    private static LogAiInsight ToDomainInsight(LogAiInsightDto insight)
+    {
+        return new LogAiInsight(
+            insight.Category,
+            insight.Summary,
+            insight.RecommendedAction,
+            insight.Confidence,
+            insight.Model);
     }
 }

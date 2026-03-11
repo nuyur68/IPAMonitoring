@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Dapper;
 using IpaMonitoring.Modules.Ipam.Application.Dtos;
 using IpaMonitoring.Modules.Ipam.Application.Interfaces;
@@ -13,412 +13,378 @@ public sealed class PostgresIpamReadService(
     IDistributedCache distributedCache,
     ILogger<PostgresIpamReadService> logger) : IIpamReadService
 {
+    private const string SnapshotCacheKey = "ipam:snapshot:v2";
     private static readonly JsonSerializerOptions CacheJsonOptions = new(JsonSerializerDefaults.Web);
 
     public Task<IpamSnapshotDto> GetSnapshotAsync(CancellationToken cancellationToken = default)
     {
         return GetOrSetCacheAsync(
-            "ipam:snapshot:v1",
+            SnapshotCacheKey,
             async () =>
             {
-                var regions = await GetRegionsAsync(cancellationToken);
-                var cables = await GetCablesAsync(cancellationToken);
-                var racks = await GetRacksAsync(cancellationToken);
-                var rentals = await GetRentalsAsync(cancellationToken);
-                var devices = await GetDevicesAsync(cancellationToken);
-                var deviceInterfaces = await GetDeviceInterfacesAsync(deviceId: null, cancellationToken);
-                var devicePowerFeeds = await GetDevicePowerFeedsAsync(deviceId: null, cancellationToken);
-                var prefixes = await GetPrefixesAsync(vrfId: null, cancellationToken);
-                var ipAddresses = await GetIpAddressesAsync(prefixId: null, vrfId: null, cancellationToken);
-                var vpnConnections = await GetVpnConnectionsAsync(cancellationToken);
-                var wifiNetworks = await GetWifiNetworksAsync(cancellationToken);
-                var vlans = await GetVlansAsync(cancellationToken);
-                var vrfs = await GetVrfsAsync(cancellationToken);
-                var providers = await GetProvidersAsync(cancellationToken);
-                var virtualMachines = await GetVirtualMachinesAsync(cancellationToken);
-                var segments = await GetSegmentsAsync(cancellationToken);
+                var regions = await QueryAsync<RegionDto>(
+                    """
+                    SELECT
+                        region.id AS "Id",
+                        region.name AS "Name",
+                        COALESCE(region.description, '') AS "Description",
+                        COUNT(datacenter.id)::int AS "DatacenterCount"
+                    FROM ipam.regions region
+                    LEFT JOIN ipam.datacenters datacenter ON datacenter.region_id = region.id
+                    GROUP BY region.id, region.name, region.description
+                    ORDER BY region.name;
+                    """,
+                    cancellationToken);
+
+                var datacenters = await QueryAsync<DatacenterDto>(
+                    """
+                    SELECT
+                        datacenter.id AS "Id",
+                        datacenter.name AS "Name",
+                        datacenter.region_id AS "RegionId",
+                        region.name AS "RegionName",
+                        datacenter.address AS "Address",
+                        COALESCE(datacenter.description, '') AS "Description",
+                        COUNT(rack.id)::int AS "RackCount"
+                    FROM ipam.datacenters datacenter
+                    INNER JOIN ipam.regions region ON region.id = datacenter.region_id
+                    LEFT JOIN ipam.racks rack ON rack.datacenter_id = datacenter.id
+                    GROUP BY datacenter.id, datacenter.name, datacenter.region_id, region.name, datacenter.address, datacenter.description
+                    ORDER BY datacenter.name;
+                    """,
+                    cancellationToken);
+
+                var racks = await QueryAsync<RackDto>(
+                    """
+                    SELECT
+                        rack.id AS "Id",
+                        rack.name AS "Name",
+                        rack.region_id AS "RegionId",
+                        region.name AS "RegionName",
+                        rack.datacenter_id AS "DatacenterId",
+                        datacenter.name AS "DatacenterName",
+                        rack.identifier AS "Identifier",
+                        rack.unit_count AS "UnitCount",
+                        COUNT(device.id)::int AS "DeviceCount",
+                        COALESCE(rack.description, '') AS "Description"
+                    FROM ipam.racks rack
+                    INNER JOIN ipam.regions region ON region.id = rack.region_id
+                    INNER JOIN ipam.datacenters datacenter ON datacenter.id = rack.datacenter_id
+                    LEFT JOIN ipam.devices device ON device.rack_id = rack.id
+                    GROUP BY
+                        rack.id,
+                        rack.name,
+                        rack.region_id,
+                        region.name,
+                        rack.datacenter_id,
+                        datacenter.name,
+                        rack.identifier,
+                        rack.unit_count,
+                        rack.description
+                    ORDER BY rack.name;
+                    """,
+                    cancellationToken);
+
+                var devices = await QueryAsync<NetworkDeviceDto>(
+                    """
+                    SELECT
+                        device.id AS "Id",
+                        device.name AS "Name",
+                        device.region_id AS "RegionId",
+                        region.name AS "RegionName",
+                        device.datacenter_id AS "DatacenterId",
+                        datacenter.name AS "DatacenterName",
+                        device.rack_id AS "RackId",
+                        rack.name AS "RackName",
+                        device.rack_unit_start AS "RackUnitStart",
+                        device.rack_unit_size AS "RackUnitSize",
+                        device.category AS "Category",
+                        COALESCE(device.description, '') AS "Description",
+                        COUNT(interface.id)::int AS "InterfaceCount"
+                    FROM ipam.devices device
+                    INNER JOIN ipam.regions region ON region.id = device.region_id
+                    INNER JOIN ipam.datacenters datacenter ON datacenter.id = device.datacenter_id
+                    LEFT JOIN ipam.racks rack ON rack.id = device.rack_id
+                    LEFT JOIN ipam.interfaces interface ON interface.device_id = device.id
+                    GROUP BY
+                        device.id,
+                        device.name,
+                        device.region_id,
+                        region.name,
+                        device.datacenter_id,
+                        datacenter.name,
+                        device.rack_id,
+                        rack.name,
+                        device.rack_unit_start,
+                        device.rack_unit_size,
+                        device.category,
+                        device.description
+                    ORDER BY device.name;
+                    """,
+                    cancellationToken);
+
+                var cables = await QueryAsync<CableDto>(
+                    """
+                    SELECT
+                        cable.id AS "Id",
+                        cable.name AS "Name",
+                        cable.device_id AS "DeviceId",
+                        device.name AS "DeviceName",
+                        cable.interface_id AS "InterfaceId",
+                        interface.name AS "InterfaceName",
+                        cable.cable_type AS "CableType",
+                        COALESCE(cable.note, '') AS "Note"
+                    FROM ipam.cables cable
+                    INNER JOIN ipam.devices device ON device.id = cable.device_id
+                    LEFT JOIN ipam.interfaces interface ON interface.id = cable.interface_id
+                    ORDER BY cable.name;
+                    """,
+                    cancellationToken);
+
+                var interfaces = await QueryAsync<DeviceInterfaceDto>(
+                    """
+                    SELECT
+                        interface.id AS "Id",
+                        interface.name AS "Name",
+                        interface.device_id AS "DeviceId",
+                        device.name AS "DeviceName",
+                        interface.interface_type AS "InterfaceType",
+                        cable.id AS "CableId",
+                        cable.name AS "CableName",
+                        COALESCE(interface.description, '') AS "Description"
+                    FROM ipam.interfaces interface
+                    INNER JOIN ipam.devices device ON device.id = interface.device_id
+                    LEFT JOIN ipam.cables cable ON cable.interface_id = interface.id
+                    ORDER BY device.name, interface.name;
+                    """,
+                    cancellationToken);
+
+                var prefixes = await QueryAsync<PrefixDto>(
+                    """
+                    SELECT
+                        prefix.id AS "Id",
+                        prefix.cidr AS "Prefix",
+                        COUNT(ip.id)::int AS "ChildCount",
+                        prefix.region_id AS "RegionId",
+                        region.name AS "RegionName",
+                        prefix.datacenter_id AS "DatacenterId",
+                        datacenter.name AS "DatacenterName",
+                        COALESCE(prefix.description, '') AS "Description"
+                    FROM ipam.prefixes prefix
+                    INNER JOIN ipam.regions region ON region.id = prefix.region_id
+                    INNER JOIN ipam.datacenters datacenter ON datacenter.id = prefix.datacenter_id
+                    LEFT JOIN ipam.ip_addresses ip ON ip.prefix_id = prefix.id
+                    GROUP BY
+                        prefix.id,
+                        prefix.cidr,
+                        prefix.region_id,
+                        region.name,
+                        prefix.datacenter_id,
+                        datacenter.name,
+                        prefix.description
+                    ORDER BY prefix.cidr;
+                    """,
+                    cancellationToken);
+
+                var ipAddresses = await QueryAsync<IpAddressDto>(
+                    """
+                    SELECT
+                        ip.id AS "Id",
+                        ip.address AS "Address",
+                        ip.prefix_id AS "PrefixId",
+                        prefix.cidr AS "Prefix",
+                        COALESCE(ip.dns_name, '') AS "DnsName",
+                        COALESCE(ip.vrf, '') AS "Vrf",
+                        COALESCE(ip.service, '') AS "Service",
+                        COALESCE(ip.description, '') AS "Description"
+                    FROM ipam.ip_addresses ip
+                    INNER JOIN ipam.prefixes prefix ON prefix.id = ip.prefix_id
+                    ORDER BY ip.address;
+                    """,
+                    cancellationToken);
+
+                var vlans = await QueryAsync<VlanDto>(
+                    """
+                    SELECT
+                        vlan.id AS "Id",
+                        vlan.vlan_number AS "Number",
+                        vlan.name AS "Name",
+                        vlan.region_id AS "RegionId",
+                        region.name AS "RegionName",
+                        vlan.datacenter_id AS "DatacenterId",
+                        datacenter.name AS "DatacenterName",
+                        vlan.prefix_id AS "PrefixId",
+                        prefix.cidr AS "Prefix",
+                        COALESCE(vlan.description, '') AS "Description"
+                    FROM ipam.vlans vlan
+                    INNER JOIN ipam.regions region ON region.id = vlan.region_id
+                    INNER JOIN ipam.datacenters datacenter ON datacenter.id = vlan.datacenter_id
+                    LEFT JOIN ipam.prefixes prefix ON prefix.id = vlan.prefix_id
+                    ORDER BY vlan.vlan_number;
+                    """,
+                    cancellationToken);
+
+                var vpnTunnels = await QueryAsync<VpnConnectionDto>(
+                    """
+                    SELECT
+                        tunnel.id AS "Id",
+                        tunnel.name AS "Name",
+                        tunnel.datacenter_id AS "DatacenterId",
+                        datacenter.name AS "DatacenterName",
+                        tunnel.device_id AS "DeviceId",
+                        device.name AS "DeviceName",
+                        tunnel.vpn_type AS "VpnType",
+                        COALESCE(tunnel.description, '') AS "Description"
+                    FROM ipam.vpn_tunnels tunnel
+                    INNER JOIN ipam.datacenters datacenter ON datacenter.id = tunnel.datacenter_id
+                    INNER JOIN ipam.devices device ON device.id = tunnel.device_id
+                    ORDER BY tunnel.name;
+                    """,
+                    cancellationToken);
+
+                var corporateVpns = await QueryAsync<CorporateVpnDto>(
+                    """
+                    SELECT
+                        vpn.id AS "Id",
+                        vpn.name AS "Name",
+                        vpn.vpn_type AS "VpnType",
+                        COUNT(link.device_id)::int AS "DeviceCount",
+                        COALESCE(string_agg(link.device_id::text, ','), '') AS "DeviceIdsCsv",
+                        COALESCE(string_agg(device.name, ', ' ORDER BY device.name), '') AS "DeviceNames"
+                    FROM ipam.corporate_vpns vpn
+                    LEFT JOIN ipam.corporate_vpn_devices link ON link.corporate_vpn_id = vpn.id
+                    LEFT JOIN ipam.devices device ON device.id = link.device_id
+                    GROUP BY vpn.id, vpn.name, vpn.vpn_type
+                    ORDER BY vpn.name;
+                    """,
+                    cancellationToken);
+
+                var virtualMachines = await QueryAsync<VirtualMachineDto>(
+                    """
+                    SELECT
+                        vm.id AS "Id",
+                        vm.name AS "Name",
+                        vm.region_id AS "RegionId",
+                        region.name AS "RegionName",
+                        vm.datacenter_id AS "DatacenterId",
+                        datacenter.name AS "DatacenterName",
+                        vm.cluster_name AS "ClusterName",
+                        vm.primary_ip_address AS "PrimaryIpAddress",
+                        vm.cpu AS "Cpu",
+                        vm.memory_gb AS "MemoryGb",
+                        vm.status AS "Status",
+                        COALESCE(vm.description, '') AS "Description"
+                    FROM ipam.virtual_machines vm
+                    INNER JOIN ipam.regions region ON region.id = vm.region_id
+                    INNER JOIN ipam.datacenters datacenter ON datacenter.id = vm.datacenter_id
+                    ORDER BY vm.name;
+                    """,
+                    cancellationToken);
 
                 return new IpamSnapshotDto(
                     regions,
-                    cables,
+                    datacenters,
                     racks,
-                    rentals,
                     devices,
-                    deviceInterfaces,
-                    devicePowerFeeds,
+                    cables,
+                    interfaces,
                     prefixes,
                     ipAddresses,
-                    vpnConnections,
-                    wifiNetworks,
                     vlans,
-                    vrfs,
-                    providers,
-                    virtualMachines,
-                    segments);
+                    vpnTunnels,
+                    corporateVpns,
+                    virtualMachines);
             },
             cancellationToken);
     }
 
-    public Task<IReadOnlyCollection<RegionDto>> GetRegionsAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyCollection<ChangeJournalEntryDto>> GetChangeJournalAsync(
+        string? userLogin,
+        int take = 200,
+        CancellationToken cancellationToken = default)
     {
-        const string sql = """
-            SELECT
-                r.id AS \"Id\",
-                r.name AS \"Name\",
-                r.code AS \"Code\",
-                r.country AS \"Country\",
-                r.city AS \"City\",
-                r.address AS \"Address\",
-                r.parent_region_id AS \"ParentRegionId\",
-                parent.name AS \"ParentRegionName\"
-            FROM ipam.regions r
-            LEFT JOIN ipam.regions parent ON parent.id = r.parent_region_id
-            ORDER BY r.name;
-            """;
+        var normalizedTake = Math.Clamp(take, 1, 1000);
+        var normalizedLogin = string.IsNullOrWhiteSpace(userLogin) ? null : userLogin.Trim();
 
-        return GetOrSetCacheAsync("ipam:regions:v1", () => QueryAsync<RegionDto>(sql, null, cancellationToken), cancellationToken);
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        await EnsureChangeJournalObjectsAsync(connection, cancellationToken);
+        var command = new CommandDefinition(
+            """
+            SELECT
+                journal.id AS "Id",
+                journal.happened_at AS "HappenedAt",
+                journal.user_login AS "UserLogin",
+                journal.user_full_name AS "UserFullName",
+                journal.action AS "Action",
+                journal.resource AS "Resource",
+                journal.entity_id AS "EntityId",
+                journal.entity_name AS "EntityName"
+            FROM ipam.change_journal journal
+            WHERE (@UserLogin IS NULL OR journal.user_login = @UserLogin)
+            ORDER BY journal.happened_at DESC
+            LIMIT @Take;
+            """,
+            new
+            {
+                UserLogin = normalizedLogin,
+                Take = normalizedTake
+            },
+            cancellationToken: cancellationToken);
+
+        var result = await connection.QueryAsync<ChangeJournalEntryDto>(command);
+        return result.ToArray();
     }
 
-    public Task<IReadOnlyCollection<CableDto>> GetCablesAsync(CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                c.id AS \"Id\",
-                c.label AS \"Label\",
-                c.source_device AS \"SourceDevice\",
-                c.source_port AS \"SourcePort\",
-                c.target_device AS \"TargetDevice\",
-                c.target_port AS \"TargetPort\",
-                c.medium AS \"Medium\",
-                c.length_meters AS \"LengthMeters\",
-                c.status AS \"Status\"
-            FROM ipam.cables c
-            ORDER BY c.label;
-            """;
-
-        return GetOrSetCacheAsync("ipam:cables:v1", () => QueryAsync<CableDto>(sql, null, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<RackDto>> GetRacksAsync(CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                r.id AS \"Id\",
-                r.name AS \"Name\",
-                r.region_id AS \"RegionId\",
-                region.name AS \"RegionName\",
-                r.row_code AS \"Row\",
-                r.capacity_units AS \"CapacityUnits\",
-                r.occupied_units AS \"OccupiedUnits\",
-                (r.capacity_units - r.occupied_units) AS \"FreeUnits\"
-            FROM ipam.racks r
-            INNER JOIN ipam.regions region ON region.id = r.region_id
-            ORDER BY region.name, r.name;
-            """;
-
-        return GetOrSetCacheAsync("ipam:racks:v1", () => QueryAsync<RackDto>(sql, null, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<RentalServiceDto>> GetRentalsAsync(CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                r.id AS \"Id\",
-                r.service_name AS \"ServiceName\",
-                r.provider_id AS \"ProviderId\",
-                p.name AS \"ProviderName\",
-                r.region_id AS \"RegionId\",
-                region.name AS \"RegionName\",
-                r.contract_number AS \"ContractNumber\",
-                r.monthly_cost AS \"MonthlyCost\",
-                r.currency AS \"Currency\",
-                r.contract_due_date AS \"ContractDueDate\"
-            FROM ipam.rental_services r
-            INNER JOIN ipam.providers p ON p.id = r.provider_id
-            INNER JOIN ipam.regions region ON region.id = r.region_id
-            ORDER BY r.service_name;
-            """;
-
-        return GetOrSetCacheAsync("ipam:rentals:v1", () => QueryAsync<RentalServiceDto>(sql, null, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<NetworkDeviceDto>> GetDevicesAsync(CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                d.id AS \"Id\",
-                d.name AS \"Name\",
-                d.category AS \"Category\",
-                d.vendor AS \"Vendor\",
-                d.model AS \"Model\",
-                d.region_id AS \"RegionId\",
-                region.name AS \"RegionName\",
-                d.rack_id AS \"RackId\",
-                rack.name AS \"RackName\",
-                d.management_ip AS \"ManagementIp\",
-                d.status AS \"Status\"
-            FROM ipam.network_devices d
-            INNER JOIN ipam.regions region ON region.id = d.region_id
-            LEFT JOIN ipam.racks rack ON rack.id = d.rack_id
-            ORDER BY d.category, d.name;
-            """;
-
-        return GetOrSetCacheAsync("ipam:devices:v1", () => QueryAsync<NetworkDeviceDto>(sql, null, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<DeviceInterfaceDto>> GetDeviceInterfacesAsync(Guid? deviceId, CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                i.id AS \"Id\",
-                i.device_id AS \"DeviceId\",
-                d.name AS \"DeviceName\",
-                i.name AS \"Name\",
-                i.interface_type AS \"InterfaceType\",
-                i.speed_mbps AS \"SpeedMbps\",
-                i.is_up AS \"IsUp\",
-                COALESCE(i.connected_to, '') AS \"ConnectedTo\"
-            FROM ipam.device_interfaces i
-            INNER JOIN ipam.network_devices d ON d.id = i.device_id
-            WHERE (@DeviceId IS NULL OR i.device_id = @DeviceId)
-            ORDER BY d.name, i.name;
-            """;
-
-        var cacheKey = $"ipam:interfaces:v1:{deviceId?.ToString() ?? "all"}";
-        var parameters = new { DeviceId = deviceId };
-
-        return GetOrSetCacheAsync(cacheKey, () => QueryAsync<DeviceInterfaceDto>(sql, parameters, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<DevicePowerFeedDto>> GetDevicePowerFeedsAsync(Guid? deviceId, CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                p.id AS \"Id\",
-                p.device_id AS \"DeviceId\",
-                d.name AS \"DeviceName\",
-                p.feed_name AS \"FeedName\",
-                p.source AS \"Source\",
-                p.voltage AS \"Voltage\",
-                p.power_watts AS \"PowerWatts\",
-                p.is_redundant AS \"IsRedundant\"
-            FROM ipam.device_power_feeds p
-            INNER JOIN ipam.network_devices d ON d.id = p.device_id
-            WHERE (@DeviceId IS NULL OR p.device_id = @DeviceId)
-            ORDER BY d.name, p.feed_name;
-            """;
-
-        var cacheKey = $"ipam:power:v1:{deviceId?.ToString() ?? "all"}";
-        var parameters = new { DeviceId = deviceId };
-
-        return GetOrSetCacheAsync(cacheKey, () => QueryAsync<DevicePowerFeedDto>(sql, parameters, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<NetworkSegmentDto>> GetSegmentsAsync(CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                p.id AS \"Id\",
-                p.cidr AS \"Cidr\",
-                v.name AS \"Vrf\",
-                p.site AS \"Site\",
-                p.tenant AS \"Tenant\",
-                p.used_addresses AS \"UsedAddresses\",
-                (p.total_addresses - p.used_addresses) AS \"FreeAddresses\",
-                p.total_addresses AS \"TotalAddresses\",
-                ROUND((p.used_addresses::numeric / NULLIF(p.total_addresses, 0)) * 100, 2) AS \"UtilizationPercent\"
-            FROM ipam.prefixes p
-            INNER JOIN ipam.vrfs v ON v.id = p.vrf_id
-            ORDER BY \"UtilizationPercent\" DESC;
-            """;
-
-        return GetOrSetCacheAsync("ipam:segments:v1", () => QueryAsync<NetworkSegmentDto>(sql, null, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<VrfDto>> GetVrfsAsync(CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                v.id AS \"Id\",
-                v.name AS \"Name\",
-                v.route_distinguisher AS \"RouteDistinguisher\",
-                COALESCE(v.description, '') AS \"Description\"
-            FROM ipam.vrfs v
-            ORDER BY v.name;
-            """;
-
-        return GetOrSetCacheAsync("ipam:vrfs:v1", () => QueryAsync<VrfDto>(sql, null, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<VlanDto>> GetVlansAsync(CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                v.id AS \"Id\",
-                v.number AS \"Number\",
-                v.name AS \"Name\",
-                v.site AS \"Site\",
-                v.vrf_id AS \"VrfId\",
-                vrf.name AS \"VrfName\",
-                COALESCE(v.description, '') AS \"Description\"
-            FROM ipam.vlans v
-            LEFT JOIN ipam.vrfs vrf ON vrf.id = v.vrf_id
-            ORDER BY v.site, v.number;
-            """;
-
-        return GetOrSetCacheAsync("ipam:vlans:v1", () => QueryAsync<VlanDto>(sql, null, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<PrefixDto>> GetPrefixesAsync(Guid? vrfId, CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                p.id AS \"Id\",
-                p.cidr AS \"Cidr\",
-                p.vrf_id AS \"VrfId\",
-                vrf.name AS \"VrfName\",
-                p.vlan_id AS \"VlanId\",
-                vlan.number AS \"VlanNumber\",
-                p.site AS \"Site\",
-                p.tenant AS \"Tenant\",
-                p.status AS \"Status\",
-                p.used_addresses AS \"UsedAddresses\",
-                (p.total_addresses - p.used_addresses) AS \"FreeAddresses\",
-                p.total_addresses AS \"TotalAddresses\",
-                ROUND((p.used_addresses::numeric / NULLIF(p.total_addresses, 0)) * 100, 2) AS \"UtilizationPercent\"
-            FROM ipam.prefixes p
-            INNER JOIN ipam.vrfs vrf ON vrf.id = p.vrf_id
-            LEFT JOIN ipam.vlans vlan ON vlan.id = p.vlan_id
-            WHERE (@VrfId IS NULL OR p.vrf_id = @VrfId)
-            ORDER BY p.cidr;
-            """;
-
-        var parameters = new { VrfId = vrfId };
-        var cacheKey = $"ipam:prefixes:v1:{vrfId?.ToString() ?? "all"}";
-
-        return GetOrSetCacheAsync(cacheKey, () => QueryAsync<PrefixDto>(sql, parameters, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<IpAddressDto>> GetIpAddressesAsync(Guid? prefixId, Guid? vrfId, CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                i.id AS \"Id\",
-                i.address AS \"Address\",
-                i.prefix_id AS \"PrefixId\",
-                p.cidr AS \"PrefixCidr\",
-                i.vrf_id AS \"VrfId\",
-                vrf.name AS \"VrfName\",
-                i.role AS \"Role\",
-                i.status AS \"Status\",
-                COALESCE(i.dns_name, '') AS \"DnsName\",
-                COALESCE(i.description, '') AS \"Description\"
-            FROM ipam.ip_addresses i
-            INNER JOIN ipam.prefixes p ON p.id = i.prefix_id
-            INNER JOIN ipam.vrfs vrf ON vrf.id = i.vrf_id
-            WHERE (@PrefixId IS NULL OR i.prefix_id = @PrefixId)
-              AND (@VrfId IS NULL OR i.vrf_id = @VrfId)
-            ORDER BY i.address;
-            """;
-
-        var parameters = new { PrefixId = prefixId, VrfId = vrfId };
-        var cacheKey = $"ipam:ips:v1:{prefixId?.ToString() ?? "all"}:{vrfId?.ToString() ?? "all"}";
-
-        return GetOrSetCacheAsync(cacheKey, () => QueryAsync<IpAddressDto>(sql, parameters, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<VpnConnectionDto>> GetVpnConnectionsAsync(CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                v.id AS \"Id\",
-                v.name AS \"Name\",
-                v.vpn_type AS \"VpnType\",
-                v.local_endpoint AS \"LocalEndpoint\",
-                v.remote_endpoint AS \"RemoteEndpoint\",
-                v.status AS \"Status\",
-                v.region_id AS \"RegionId\",
-                r.name AS \"RegionName\"
-            FROM ipam.vpn_connections v
-            INNER JOIN ipam.regions r ON r.id = v.region_id
-            ORDER BY v.name;
-            """;
-
-        return GetOrSetCacheAsync("ipam:vpn:v1", () => QueryAsync<VpnConnectionDto>(sql, null, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<WifiNetworkDto>> GetWifiNetworksAsync(CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                w.id AS \"Id\",
-                w.ssid AS \"Ssid\",
-                w.region_id AS \"RegionId\",
-                r.name AS \"RegionName\",
-                w.security AS \"Security\",
-                w.vlan_id AS \"VlanId\",
-                vlan.number AS \"VlanNumber\",
-                w.controller AS \"Controller\",
-                w.coverage_zone AS \"CoverageZone\"
-            FROM ipam.wifi_networks w
-            INNER JOIN ipam.regions r ON r.id = w.region_id
-            LEFT JOIN ipam.vlans vlan ON vlan.id = w.vlan_id
-            ORDER BY w.ssid;
-            """;
-
-        return GetOrSetCacheAsync("ipam:wifi:v1", () => QueryAsync<WifiNetworkDto>(sql, null, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<ProviderDto>> GetProvidersAsync(CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                p.id AS \"Id\",
-                p.name AS \"Name\",
-                p.service_type AS \"ServiceType\",
-                p.contact_email AS \"ContactEmail\",
-                p.phone AS \"Phone\"
-            FROM ipam.providers p
-            ORDER BY p.name;
-            """;
-
-        return GetOrSetCacheAsync("ipam:providers:v1", () => QueryAsync<ProviderDto>(sql, null, cancellationToken), cancellationToken);
-    }
-
-    public Task<IReadOnlyCollection<VirtualMachineDto>> GetVirtualMachinesAsync(CancellationToken cancellationToken = default)
-    {
-        const string sql = """
-            SELECT
-                vm.id AS \"Id\",
-                vm.name AS \"Name\",
-                vm.cluster_name AS \"Cluster\",
-                vm.region_id AS \"RegionId\",
-                region.name AS \"RegionName\",
-                vm.cpu AS \"Cpu\",
-                vm.memory_gb AS \"MemoryGb\",
-                vm.status AS \"Status\",
-                vm.provider_id AS \"ProviderId\",
-                provider.name AS \"ProviderName\",
-                vm.primary_ip_id AS \"PrimaryIpId\",
-                ip.address AS \"PrimaryIpAddress\"
-            FROM ipam.virtual_machines vm
-            INNER JOIN ipam.regions region ON region.id = vm.region_id
-            LEFT JOIN ipam.providers provider ON provider.id = vm.provider_id
-            LEFT JOIN ipam.ip_addresses ip ON ip.id = vm.primary_ip_id
-            ORDER BY vm.name;
-            """;
-
-        return GetOrSetCacheAsync("ipam:vms:v1", () => QueryAsync<VirtualMachineDto>(sql, null, cancellationToken), cancellationToken);
-    }
-
-    private async Task<IReadOnlyCollection<T>> QueryAsync<T>(
-        string sql,
-        object? parameters,
+    private static Task EnsureChangeJournalObjectsAsync(
+        NpgsqlConnection connection,
         CancellationToken cancellationToken)
     {
-        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        return connection.ExecuteAsync(new CommandDefinition(
+            """
+            CREATE SCHEMA IF NOT EXISTS ipam;
 
-        var command = new CommandDefinition(sql, parameters, cancellationToken: cancellationToken);
+            CREATE TABLE IF NOT EXISTS ipam.change_journal (
+                id UUID PRIMARY KEY,
+                happened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                user_login TEXT NOT NULL,
+                user_full_name TEXT NOT NULL,
+                action TEXT NOT NULL CHECK (action IN ('added', 'updated', 'deleted')),
+                resource TEXT NOT NULL,
+                entity_id UUID NULL,
+                entity_name TEXT NOT NULL
+            );
+
+            ALTER TABLE ipam.change_journal ADD COLUMN IF NOT EXISTS happened_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+            ALTER TABLE ipam.change_journal ADD COLUMN IF NOT EXISTS user_login TEXT NOT NULL DEFAULT 'system';
+            ALTER TABLE ipam.change_journal ADD COLUMN IF NOT EXISTS user_full_name TEXT NOT NULL DEFAULT 'System';
+            ALTER TABLE ipam.change_journal ADD COLUMN IF NOT EXISTS action TEXT NOT NULL DEFAULT 'updated';
+            ALTER TABLE ipam.change_journal ADD COLUMN IF NOT EXISTS resource TEXT NOT NULL DEFAULT 'unknown';
+            ALTER TABLE ipam.change_journal ADD COLUMN IF NOT EXISTS entity_id UUID NULL;
+            ALTER TABLE ipam.change_journal ADD COLUMN IF NOT EXISTS entity_name TEXT NOT NULL DEFAULT 'unknown';
+
+            UPDATE ipam.change_journal
+            SET user_login = COALESCE(NULLIF(TRIM(user_login), ''), 'system'),
+                user_full_name = COALESCE(NULLIF(TRIM(user_full_name), ''), 'System'),
+                action = CASE
+                    WHEN LOWER(TRIM(COALESCE(action, ''))) IN ('added', 'updated', 'deleted') THEN LOWER(TRIM(action))
+                    WHEN LOWER(TRIM(COALESCE(action, ''))) IN ('add', 'create', 'created') THEN 'added'
+                    WHEN LOWER(TRIM(COALESCE(action, ''))) IN ('update', 'updated', 'modify', 'modified', 'edit', 'edited') THEN 'updated'
+                    WHEN LOWER(TRIM(COALESCE(action, ''))) IN ('delete', 'deleted', 'remove', 'removed') THEN 'deleted'
+                    ELSE 'updated'
+                END,
+                resource = COALESCE(NULLIF(TRIM(resource), ''), 'unknown'),
+                entity_name = COALESCE(NULLIF(TRIM(entity_name), ''), 'unknown');
+
+            CREATE INDEX IF NOT EXISTS idx_change_journal_happened_at ON ipam.change_journal(happened_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_change_journal_user_login ON ipam.change_journal(user_login);
+            """,
+            cancellationToken: cancellationToken));
+    }
+
+    private async Task<IReadOnlyCollection<T>> QueryAsync<T>(string sql, CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        var command = new CommandDefinition(sql, cancellationToken: cancellationToken);
         var result = await connection.QueryAsync<T>(command);
         return result.ToArray();
     }
@@ -428,32 +394,41 @@ public sealed class PostgresIpamReadService(
         Func<Task<T>> factory,
         CancellationToken cancellationToken) where T : class
     {
-        var cached = await distributedCache.GetStringAsync(key, cancellationToken);
+        string? cached = null;
 
-        if (!string.IsNullOrWhiteSpace(cached))
+        try
         {
-            var cachedValue = JsonSerializer.Deserialize<T>(cached, CacheJsonOptions);
-            if (cachedValue is not null)
+            cached = await distributedCache.GetStringAsync(key, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(cached))
             {
-                return cachedValue;
+                var snapshot = JsonSerializer.Deserialize<T>(cached, CacheJsonOptions);
+                if (snapshot is not null)
+                {
+                    return snapshot;
+                }
             }
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Failed to read IPAM snapshot cache");
         }
 
         var value = await factory();
 
         try
         {
-            var serialized = JsonSerializer.Serialize(value, CacheJsonOptions);
-            var options = new DistributedCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(20)
-            };
-
-            await distributedCache.SetStringAsync(key, serialized, options, cancellationToken);
+            await distributedCache.SetStringAsync(
+                key,
+                JsonSerializer.Serialize(value, CacheJsonOptions),
+                new DistributedCacheEntryOptions
+                {
+                    AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(15)
+                },
+                cancellationToken);
         }
         catch (Exception exception)
         {
-            logger.LogWarning(exception, "Failed to write IPAM cache for key {CacheKey}", key);
+            logger.LogWarning(exception, "Failed to cache IPAM snapshot");
         }
 
         return value;

@@ -5,7 +5,9 @@ public sealed record RackResponse(
     string Name,
     Guid RegionId,
     string RegionName,
-    string Row,
-    int CapacityUnits,
-    int OccupiedUnits,
-    int FreeUnits);
+    Guid DatacenterId,
+    string DatacenterName,
+    string Identifier,
+    int UnitCount,
+    int DeviceCount,
+    string Description);

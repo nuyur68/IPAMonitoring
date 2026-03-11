@@ -1,66 +1,127 @@
-﻿using IpaMonitoring.Modules.LogAnalytics.Domain.Entities;
-using IpaMonitoring.Modules.LogAnalytics.Domain.Enums;
-
 namespace IpaMonitoring.Modules.LogAnalytics.Infrastructure.Parsing;
 
 internal static class RawLogParser
 {
-    public static LogEvent Parse(string source, string rawLine, DateTimeOffset fallbackTimestamp)
-    {
-        var line = rawLine.Trim();
-        var severity = ResolveSeverity(line);
-        var timestamp = ExtractTimestamp(line, fallbackTimestamp);
-        var tags = new Dictionary<string, string>
-        {
-            ["source"] = source,
-            ["severity"] = severity.ToString()
-        };
+    private static readonly ILogVendorParser[] Parsers =
+    [
+        new CiscoLogParser(),
+        new HuaweiLogParser(),
+        new FortinetLogParser(),
+        new PaloAltoLogParser(),
+        new JuniperLogParser(),
+        new MikroTikLogParser(),
+        new WindowsEventLogParser(),
+        new LinuxSyslogParser(),
+        new CefLogParser(),
+        new JsonLogParser(),
+        new GenericSyslogParser()
+    ];
 
-        return new LogEvent(
-            Guid.NewGuid(),
-            timestamp,
-            source,
-            severity,
-            line,
-            tags);
+    public static ParsedLogEntry Parse(
+        string source,
+        string rawLine,
+        DateTimeOffset fallbackTimestamp,
+        string? vendorHint = null)
+    {
+        var hasVendorHint = !string.IsNullOrWhiteSpace(vendorHint);
+        if (hasVendorHint)
+        {
+            foreach (var parser in Parsers.Where(parser => IsPreferredParser(vendorHint!, parser)))
+            {
+                if (parser.TryParse(source, rawLine, fallbackTimestamp, out var preferredResult))
+                {
+                    return preferredResult;
+                }
+            }
+        }
+
+        foreach (var parser in Parsers)
+        {
+            if (hasVendorHint && IsPreferredParser(vendorHint!, parser))
+            {
+                continue;
+            }
+
+            if (parser.TryParse(source, rawLine, fallbackTimestamp, out var parsed))
+            {
+                return parsed;
+            }
+        }
+
+        // Defensive fallback, though GenericSyslogParser should always parse.
+        return new ParsedLogEntry(
+            fallbackTimestamp,
+            Domain.Enums.LogSeverity.Information,
+            "Generic",
+            "generic-line",
+            "N/A",
+            rawLine.Trim(),
+            null,
+            null,
+            new Dictionary<string, string>
+            {
+                ["source"] = source,
+                ["vendor"] = "Generic",
+                ["parser"] = "generic-line",
+                ["event_code"] = "N/A",
+                ["severity"] = Domain.Enums.LogSeverity.Information.ToString()
+            });
     }
 
-    private static DateTimeOffset ExtractTimestamp(string line, DateTimeOffset fallbackTimestamp)
+    private static bool IsPreferredParser(string vendorHint, ILogVendorParser parser)
     {
-        var firstToken = line.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        var hint = vendorHint.Trim().ToLowerInvariant();
 
-        if (!string.IsNullOrWhiteSpace(firstToken) && DateTimeOffset.TryParse(firstToken, out var parsed))
+        if (hint.Contains("cisco", StringComparison.Ordinal))
         {
-            return parsed;
+            return parser is CiscoLogParser;
         }
 
-        return fallbackTimestamp;
-    }
-
-    private static LogSeverity ResolveSeverity(string line)
-    {
-        var uppercase = line.ToUpperInvariant();
-
-        if (uppercase.Contains("CRITICAL") || uppercase.Contains("FATAL"))
+        if (hint.Contains("huawei", StringComparison.Ordinal))
         {
-            return LogSeverity.Critical;
+            return parser is HuaweiLogParser;
         }
 
-        if (uppercase.Contains("ERROR") || uppercase.Contains("EXCEPTION"))
+        if (hint.Contains("fortinet", StringComparison.Ordinal) || hint.Contains("fortigate", StringComparison.Ordinal))
         {
-            return LogSeverity.Error;
+            return parser is FortinetLogParser;
         }
 
-        if (uppercase.Contains("WARN"))
+        if (hint.Contains("palo", StringComparison.Ordinal) || hint.Contains("pan", StringComparison.Ordinal))
         {
-            return LogSeverity.Warning;
+            return parser is PaloAltoLogParser;
         }
 
-        if (uppercase.Contains("DEBUG") || uppercase.Contains("TRACE"))
+        if (hint.Contains("juniper", StringComparison.Ordinal) || hint.Contains("junos", StringComparison.Ordinal))
         {
-            return LogSeverity.Debug;
+            return parser is JuniperLogParser;
         }
 
-        return LogSeverity.Information;
+        if (hint.Contains("mikrotik", StringComparison.Ordinal) || hint.Contains("routeros", StringComparison.Ordinal))
+        {
+            return parser is MikroTikLogParser;
+        }
+
+        if (hint.Contains("windows", StringComparison.Ordinal) || hint.Contains("eventlog", StringComparison.Ordinal))
+        {
+            return parser is WindowsEventLogParser;
+        }
+
+        if (hint.Contains("linux", StringComparison.Ordinal) || hint.Contains("syslog", StringComparison.Ordinal))
+        {
+            return parser is LinuxSyslogParser;
+        }
+
+        if (hint.Contains("cef", StringComparison.Ordinal))
+        {
+            return parser is CefLogParser;
+        }
+
+        if (hint.Contains("json", StringComparison.Ordinal))
+        {
+            return parser is JsonLogParser;
+        }
+
+        return false;
     }
 }

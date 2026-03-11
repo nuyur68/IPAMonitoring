@@ -30,6 +30,7 @@ public static class ServiceCollectionExtensions
         }
 
         services.TryAddSingleton<IIpamReadService, PostgresIpamReadService>();
+        services.TryAddSingleton<IIpamWriteService, PostgresIpamWriteService>();
 
         return services;
     }

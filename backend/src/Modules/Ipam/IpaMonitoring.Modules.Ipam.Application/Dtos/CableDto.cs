@@ -2,11 +2,10 @@
 
 public sealed record CableDto(
     Guid Id,
-    string Label,
-    string SourceDevice,
-    string SourcePort,
-    string TargetDevice,
-    string TargetPort,
-    string Medium,
-    decimal LengthMeters,
-    string Status);
+    string Name,
+    Guid DeviceId,
+    string DeviceName,
+    Guid? InterfaceId,
+    string? InterfaceName,
+    string CableType,
+    string Note);

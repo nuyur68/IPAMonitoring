@@ -5,5 +5,12 @@ public sealed record LogEventResponse(
     DateTimeOffset Timestamp,
     string Source,
     string Severity,
+    string Vendor,
+    string Parser,
+    string EventCode,
+    string? Hostname,
+    string? DeviceIp,
     string Message,
+    LogCorrelationResponse Correlation,
+    LogAiInsightResponse AiInsight,
     IReadOnlyDictionary<string, string> Tags);

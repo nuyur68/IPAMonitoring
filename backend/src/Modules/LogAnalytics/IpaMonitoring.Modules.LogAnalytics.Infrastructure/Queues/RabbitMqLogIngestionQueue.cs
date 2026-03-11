@@ -72,6 +72,7 @@ public sealed class RabbitMqLogIngestionQueue : ILogIngestionQueue, IDisposable
     public ValueTask<Guid> EnqueueAsync(
         string source,
         IReadOnlyCollection<string> lines,
+        LogIngestContextDto? context = null,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -83,7 +84,7 @@ public sealed class RabbitMqLogIngestionQueue : ILogIngestionQueue, IDisposable
             .ToArray();
 
         var batchId = Guid.NewGuid();
-        var payload = new RabbitMqBatchMessage(batchId, normalizedSource, sanitizedLines, DateTimeOffset.UtcNow);
+        var payload = new RabbitMqBatchMessage(batchId, normalizedSource, sanitizedLines, context, DateTimeOffset.UtcNow);
         var body = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload, JsonOptions));
 
         lock (publishSync)
@@ -155,6 +156,7 @@ public sealed class RabbitMqLogIngestionQueue : ILogIngestionQueue, IDisposable
                 message.BatchId,
                 message.Source,
                 message.Lines,
+                message.Context,
                 message.EnqueuedAt);
 
             if (!consumerBuffer.Writer.TryWrite(batch))
@@ -197,5 +199,6 @@ public sealed class RabbitMqLogIngestionQueue : ILogIngestionQueue, IDisposable
         Guid BatchId,
         string Source,
         IReadOnlyCollection<string> Lines,
+        LogIngestContextDto? Context,
         DateTimeOffset EnqueuedAt);
 }

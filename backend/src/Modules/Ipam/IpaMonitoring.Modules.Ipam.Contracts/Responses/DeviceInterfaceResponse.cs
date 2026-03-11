@@ -2,10 +2,10 @@
 
 public sealed record DeviceInterfaceResponse(
     Guid Id,
+    string Name,
     Guid DeviceId,
     string DeviceName,
-    string Name,
     string InterfaceType,
-    int SpeedMbps,
-    bool IsUp,
-    string ConnectedTo);
+    Guid? CableId,
+    string? CableName,
+    string Description);

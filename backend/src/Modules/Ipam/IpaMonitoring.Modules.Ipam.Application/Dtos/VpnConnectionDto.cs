@@ -3,9 +3,9 @@
 public sealed record VpnConnectionDto(
     Guid Id,
     string Name,
+    Guid DatacenterId,
+    string DatacenterName,
+    Guid DeviceId,
+    string DeviceName,
     string VpnType,
-    string LocalEndpoint,
-    string RemoteEndpoint,
-    string Status,
-    Guid RegionId,
-    string RegionName);
+    string Description);

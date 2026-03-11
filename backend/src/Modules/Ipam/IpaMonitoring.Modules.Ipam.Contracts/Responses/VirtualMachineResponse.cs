@@ -3,13 +3,13 @@
 public sealed record VirtualMachineResponse(
     Guid Id,
     string Name,
-    string Cluster,
     Guid RegionId,
     string RegionName,
+    Guid DatacenterId,
+    string DatacenterName,
+    string ClusterName,
+    string? PrimaryIpAddress,
     int Cpu,
     int MemoryGb,
     string Status,
-    Guid? ProviderId,
-    string? ProviderName,
-    Guid? PrimaryIpId,
-    string? PrimaryIpAddress);
+    string Description);

@@ -25,7 +25,11 @@ public sealed class Worker(
             var safeInterval = Math.Max(1, options.IntervalSeconds);
 
             var lines = batchFactory.CreateBatch(safeBatchSize, dateTimeProvider.UtcNow);
-            var batchId = await ingestionQueue.EnqueueAsync(options.SourceName, lines, stoppingToken);
+            var batchId = await ingestionQueue.EnqueueAsync(
+                options.SourceName,
+                lines,
+                context: null,
+                cancellationToken: stoppingToken);
 
             logger.LogInformation(
                 "Worker batch queued: batchId={BatchId}, source={Source}, lines={LineCount}",

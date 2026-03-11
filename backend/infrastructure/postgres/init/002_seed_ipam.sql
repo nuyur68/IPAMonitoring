@@ -1,119 +1,430 @@
-﻿INSERT INTO ipam.regions (id, name, code, country, city, address, parent_region_id)
+﻿INSERT INTO ipam.regions (id, name, description)
 VALUES
-    ('bf28194e-b71d-4434-9ccf-f6af2caec6cd', 'Россия', 'RU', 'Россия', 'Москва', 'Центральный регион', NULL),
-    ('0ff438b7-f06a-4720-a44c-4fd3e8108b3a', 'Москва DC1', 'MSK-DC1', 'Россия', 'Москва', 'ул. Промышленная, 10', 'bf28194e-b71d-4434-9ccf-f6af2caec6cd'),
-    ('4f44f589-85f6-43cf-bb40-4fd3087f6ea0', 'Москва DC2', 'MSK-DC2', 'Россия', 'Москва', 'ул. Технопарковая, 5', 'bf28194e-b71d-4434-9ccf-f6af2caec6cd'),
-    ('f75d9f85-145d-4926-919f-6fd88c2c636f', 'Санкт-Петербург Edge', 'SPB-EDGE', 'Россия', 'Санкт-Петербург', 'пр. Энергетиков, 12', 'bf28194e-b71d-4434-9ccf-f6af2caec6cd')
+    ('11111111-1111-1111-1111-111111111111', 'Москва', 'Ключевой регион центральной площадки и сервисов.'),
+    ('22222222-2222-2222-2222-222222222222', 'Санкт-Петербург', 'Северо-западный регион с распределенной офисной площадкой.'),
+    ('33333333-3333-3333-3333-333333333333', 'Екатеринбург', 'Резервная и VPN-площадка для удаленных подразделений.')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.providers (id, name, service_type, contact_email, phone)
+INSERT INTO ipam.datacenters (id, region_id, name, address, description)
 VALUES
-    ('7484a7e0-7fd2-4f0f-9628-21c90130e00f', 'Ростелеком', 'uplink', 'noc@rt.ru', '+7-800-100-08-00'),
-    ('18d28621-27f2-4841-bf2c-6a68e8c2a44b', 'МегаФон', 'lte-backup', 'b2b@megafon.ru', '+7-800-550-05-00'),
-    ('40f1e3f4-2579-4038-a392-1f9183129f2b', 'Yandex Cloud', 'iaas', 'support@yandexcloud.net', '+7-495-739-70-00')
+    ('aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaa1', '11111111-1111-1111-1111-111111111111', 'MOW-DC1', 'Москва, ул. Бутлерова, 17', 'Основной ЦОД продакшн-сегмента.'),
+    ('aaaaaaa2-aaaa-aaaa-aaaa-aaaaaaaaaaa2', '11111111-1111-1111-1111-111111111111', 'MOW-DC2', 'Москва, Варшавское шоссе, 9', 'Резервный ЦОД и точка межплощадочного обмена.'),
+    ('bbbbbbb1-bbbb-bbbb-bbbb-bbbbbbbbbbb1', '22222222-2222-2222-2222-222222222222', 'SPB-DC1', 'Санкт-Петербург, Пискаревский пр., 2', 'Офисная и edge-площадка северо-запада.'),
+    ('ccccccc1-cccc-cccc-cccc-ccccccccccc1', '33333333-3333-3333-3333-333333333333', 'EKB-DC1', 'Екатеринбург, ул. Шефская, 3', 'VPN и резервный контур Урала.')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.vrfs (id, name, route_distinguisher, description)
+INSERT INTO ipam.racks (id, region_id, datacenter_id, name, identifier, unit_count, description)
 VALUES
-    ('56bb7875-8118-4d45-9810-7faee4e0cb8c', 'corp-core', '65000:1', 'Корпоративный маршрутизируемый домен'),
-    ('d5c7f1f0-e08c-4a03-bf74-c80db5a267bf', 'dmz', '65000:20', 'Периметр и внешние сервисы'),
-    ('da8d0db4-08b7-4fe8-ac8f-8c16203cf078', 'branch-west', '65000:110', 'Региональные площадки')
+    ('44444444-4444-4444-4444-444444444441', '11111111-1111-1111-1111-111111111111', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaa1', 'Стойка Core-01', 'MOW-DC1-R01', 42, 'Основное сетевое ядро и firewall.'),
+    ('44444444-4444-4444-4444-444444444442', '11111111-1111-1111-1111-111111111111', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaa1', 'Стойка Access-01', 'MOW-DC1-R02', 42, 'Коммутация серверного доступа.'),
+    ('44444444-4444-4444-4444-444444444443', '11111111-1111-1111-1111-111111111111', 'aaaaaaa2-aaaa-aaaa-aaaa-aaaaaaaaaaa2', 'Стойка Edge-01', 'MOW-DC2-R01', 42, 'Пограничные устройства и VPN.'),
+    ('44444444-4444-4444-4444-444444444444', '22222222-2222-2222-2222-222222222222', 'bbbbbbb1-bbbb-bbbb-bbbb-bbbbbbbbbbb1', 'Стойка Office-01', 'SPB-DC1-R01', 24, 'Коммутация офисной площадки.'),
+    ('44444444-4444-4444-4444-444444444445', '33333333-3333-3333-3333-333333333333', 'ccccccc1-cccc-cccc-cccc-ccccccccccc1', 'Стойка VPN-01', 'EKB-DC1-R01', 24, 'Резервный шлюз удаленного доступа.')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.vlans (id, number, name, site, vrf_id, description)
+INSERT INTO ipam.devices (id, region_id, datacenter_id, rack_id, rack_unit_start, rack_unit_size, name, category, description)
 VALUES
-    ('fb30ed4d-305f-467d-ad3c-95d0f6ec3b21', 10, 'users-dc1', 'MSK-DC1', '56bb7875-8118-4d45-9810-7faee4e0cb8c', 'Пользовательский сегмент'),
-    ('e030f3d5-8dba-4f11-a6dc-85f00fd5af17', 20, 'servers-dc1', 'MSK-DC1', '56bb7875-8118-4d45-9810-7faee4e0cb8c', 'Серверный сегмент'),
-    ('f863d2cd-c42e-4f10-b2cb-103ff6cf977d', 300, 'dmz-transit', 'MSK-DC2', 'd5c7f1f0-e08c-4a03-bf74-c80db5a267bf', 'Транзит DMZ'),
-    ('8c8d71d2-ea9f-4f22-b6d4-e4e865fe4afc', 120, 'retail-wan', 'SPB-EDGE', 'da8d0db4-08b7-4fe8-ac8f-8c16203cf078', 'WAN агрегация'),
-    ('6711773d-f981-4e10-9d48-0c9655d5734b', 55, 'wifi-staff', 'MSK-DC1', '56bb7875-8118-4d45-9810-7faee4e0cb8c', 'Wi-Fi сотрудники')
+    ('55555555-5555-5555-5555-555555555551', '11111111-1111-1111-1111-111111111111', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaa1', '44444444-4444-4444-4444-444444444441', 38, 2, 'core-sw-mow-1', 'Коммутатор', 'Центральный L3-коммутатор ядра.'),
+    ('55555555-5555-5555-5555-555555555552', '11111111-1111-1111-1111-111111111111', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaa1', '44444444-4444-4444-4444-444444444441', 36, 1, 'fw-mow-1', 'FW', 'Периметровый firewall московской площадки.'),
+    ('55555555-5555-5555-5555-555555555553', '11111111-1111-1111-1111-111111111111', 'aaaaaaa2-aaaa-aaaa-aaaa-aaaaaaaaaaa2', '44444444-4444-4444-4444-444444444443', 30, 2, 'edge-rtr-mow-1', 'Маршрутизатор', 'Межплощадочный маршрутизатор резервного ЦОД.'),
+    ('55555555-5555-5555-5555-555555555554', '22222222-2222-2222-2222-222222222222', 'bbbbbbb1-bbbb-bbbb-bbbb-bbbbbbbbbbb1', '44444444-4444-4444-4444-444444444444', 20, 1, 'access-sw-spb-1', 'Коммутатор', 'Коммутация офисной площадки СПБ.'),
+    ('55555555-5555-5555-5555-555555555555', '33333333-3333-3333-3333-333333333333', 'ccccccc1-cccc-cccc-cccc-ccccccccccc1', '44444444-4444-4444-4444-444444444445', 22, 2, 'vpn-gw-ekb-1', 'VPN шлюз', 'Шлюз корпоративного и site-to-site VPN.'),
+    ('55555555-5555-5555-5555-555555555556', '11111111-1111-1111-1111-111111111111', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaa1', '44444444-4444-4444-4444-444444444442', 24, 1, 'srv-access-mow-1', 'Коммутатор', 'Коммутатор серверного доступа.')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.prefixes (id, cidr, vrf_id, vlan_id, site, tenant, status, total_addresses, used_addresses)
+INSERT INTO ipam.interfaces (id, device_id, name, interface_type, description)
 VALUES
-    ('f1c1e588-829f-472f-ad12-8b57abda72a2', '10.0.10.0/24', '56bb7875-8118-4d45-9810-7faee4e0cb8c', 'fb30ed4d-305f-467d-ad3c-95d0f6ec3b21', 'MSK-DC1', 'Engineering', 'Active', 254, 92),
-    ('dfdc8c1a-20cf-4f66-83a7-e7cb8b2e6c8a', '10.0.20.0/24', '56bb7875-8118-4d45-9810-7faee4e0cb8c', 'e030f3d5-8dba-4f11-a6dc-85f00fd5af17', 'MSK-DC1', 'Core', 'Active', 254, 174),
-    ('f7f16cc7-70ee-4a19-8530-77c188f7f95b', '172.20.44.0/22', 'd5c7f1f0-e08c-4a03-bf74-c80db5a267bf', 'f863d2cd-c42e-4f10-b2cb-103ff6cf977d', 'MSK-DC2', 'External', 'Active', 1022, 760),
-    ('d2afb535-c834-4f44-bfd7-433fd3132a68', '10.10.32.0/20', 'da8d0db4-08b7-4fe8-ac8f-8c16203cf078', '8c8d71d2-ea9f-4f22-b6d4-e4e865fe4afc', 'SPB-EDGE', 'Retail', 'Active', 4094, 2110),
-    ('6d7e8ab6-0fc8-4a7d-b18f-32ba8ea4f39b', '10.0.55.0/24', '56bb7875-8118-4d45-9810-7faee4e0cb8c', '6711773d-f981-4e10-9d48-0c9655d5734b', 'MSK-DC1', 'Wi-Fi', 'Active', 254, 87)
+    ('66666666-6666-6666-6666-666666666661', '55555555-5555-5555-5555-555555555551', 'Ethernet1/1', 'uplink', 'Uplink в сторону firewall.'),
+    ('66666666-6666-6666-6666-666666666662', '55555555-5555-5555-5555-555555555551', 'Ethernet1/48', 'server', 'Подключение серверного access-коммутатора.'),
+    ('66666666-6666-6666-6666-666666666663', '55555555-5555-5555-5555-555555555552', 'port1', 'wan', 'Подключение к внешнему провайдеру.'),
+    ('66666666-6666-6666-6666-666666666664', '55555555-5555-5555-5555-555555555552', 'port2', 'lan', 'Подключение к core-sw-mow-1.'),
+    ('66666666-6666-6666-6666-666666666665', '55555555-5555-5555-5555-555555555553', 'ge-0/0/0', 'site-to-site', 'Туннель в СПБ.'),
+    ('66666666-6666-6666-6666-666666666666', '55555555-5555-5555-5555-555555555554', 'Gig0/1', 'access', 'Порт доступа офисного сегмента.'),
+    ('66666666-6666-6666-6666-666666666667', '55555555-5555-5555-5555-555555555555', 'wg0', 'vpn', 'WireGuard для резервного тоннеля.'),
+    ('66666666-6666-6666-6666-666666666668', '55555555-5555-5555-5555-555555555556', 'Ethernet1/1', 'uplink', 'Связь с core-sw-mow-1.')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.ip_addresses (id, address, prefix_id, vrf_id, role, status, dns_name, description)
+INSERT INTO ipam.cables (id, device_id, interface_id, name, cable_type, note)
 VALUES
-    ('fd87f1d0-8918-44f8-b8ad-523a56f90b80', '10.0.10.1', 'f1c1e588-829f-472f-ad12-8b57abda72a2', '56bb7875-8118-4d45-9810-7faee4e0cb8c', 'Gateway', 'Active', 'gw-users-dc1', ''),
-    ('2adce2f9-a5e0-4d98-bd51-3a6569c9ccf6', '10.0.10.25', 'f1c1e588-829f-472f-ad12-8b57abda72a2', '56bb7875-8118-4d45-9810-7faee4e0cb8c', 'Host', 'Active', 'ws-ops-25', ''),
-    ('43efe590-b530-42af-8fa3-d28633874972', '10.0.20.1', 'dfdc8c1a-20cf-4f66-83a7-e7cb8b2e6c8a', '56bb7875-8118-4d45-9810-7faee4e0cb8c', 'Gateway', 'Active', 'gw-servers-dc1', ''),
-    ('26312a6c-ad17-4d2a-af4c-cd45faf22d7f', '10.0.20.44', 'dfdc8c1a-20cf-4f66-83a7-e7cb8b2e6c8a', '56bb7875-8118-4d45-9810-7faee4e0cb8c', 'Virtual', 'Active', 'k8s-vip-api', ''),
-    ('39be6e87-9ec2-4da6-a7e9-7836dbf98cb8', '172.20.44.1', 'f7f16cc7-70ee-4a19-8530-77c188f7f95b', 'd5c7f1f0-e08c-4a03-bf74-c80db5a267bf', 'Gateway', 'Active', 'gw-dmz', ''),
-    ('0fd09f6d-06e0-40ef-8e37-627f9e12951b', '172.20.44.33', 'f7f16cc7-70ee-4a19-8530-77c188f7f95b', 'd5c7f1f0-e08c-4a03-bf74-c80db5a267bf', 'Host', 'Active', 'waf-node-1', ''),
-    ('2f3f330b-8f9f-43cc-a07b-a56e150136f2', '10.10.32.1', 'd2afb535-c834-4f44-bfd7-433fd3132a68', 'da8d0db4-08b7-4fe8-ac8f-8c16203cf078', 'Gateway', 'Active', 'gw-retail-spb', ''),
-    ('0f7f86c4-e2df-4f8d-9144-67a13767f574', '10.10.33.12', 'd2afb535-c834-4f44-bfd7-433fd3132a68', 'da8d0db4-08b7-4fe8-ac8f-8c16203cf078', 'Host', 'Active', 'edge-branch-12', ''),
-    ('e0f5a2b7-c9a5-485e-8cbf-e3c5efd02c01', '10.0.55.1', '6d7e8ab6-0fc8-4a7d-b18f-32ba8ea4f39b', '56bb7875-8118-4d45-9810-7faee4e0cb8c', 'Gateway', 'Active', 'gw-wifi-staff', '')
+    ('77777777-7777-7777-7777-777777777771', '55555555-5555-5555-5555-555555555551', '66666666-6666-6666-6666-666666666661', 'CBL-MOW-CORE-FW-01', 'Оптика', 'Связь core-sw-mow-1 -> fw-mow-1.'),
+    ('77777777-7777-7777-7777-777777777772', '55555555-5555-5555-5555-555555555552', '66666666-6666-6666-6666-666666666664', 'CBL-MOW-FW-CORE-02', 'Оптика', 'Обратный линк fw-mow-1 -> core-sw-mow-1.'),
+    ('77777777-7777-7777-7777-777777777773', '55555555-5555-5555-5555-555555555556', '66666666-6666-6666-6666-666666666668', 'CBL-MOW-ACCESS-CORE-01', 'Медь', 'Подключение серверного access-коммутатора.'),
+    ('77777777-7777-7777-7777-777777777774', '55555555-5555-5555-5555-555555555553', '66666666-6666-6666-6666-666666666665', 'CBL-MOW-SPB-TUNNEL', 'Виртуальный', 'Логический линк для межплощадочного туннеля.'),
+    ('77777777-7777-7777-7777-777777777775', '55555555-5555-5555-5555-555555555555', '66666666-6666-6666-6666-666666666667', 'CBL-EKB-WG-01', 'Виртуальный', 'Резервный WireGuard-канал.')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.racks (id, name, region_id, row_code, capacity_units, occupied_units)
+INSERT INTO ipam.prefixes (id, cidr, region_id, datacenter_id, description)
 VALUES
-    ('1af47f5b-6f2b-4e95-b753-c4c3ca4ab6e1', 'RACK-A01', '0ff438b7-f06a-4720-a44c-4fd3e8108b3a', 'A', 42, 32),
-    ('b24226bc-6f8d-44e0-b1c5-36684a5903a8', 'RACK-A02', '0ff438b7-f06a-4720-a44c-4fd3e8108b3a', 'A', 42, 28),
-    ('5d9b2fb1-60a2-46a3-aec1-4f4f9cc2c331', 'RACK-DMZ-01', '4f44f589-85f6-43cf-bb40-4fd3087f6ea0', 'D', 42, 36)
+    ('88888888-8888-8888-8888-888888888881', '10.10.0.0/24', '11111111-1111-1111-1111-111111111111', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaa1', 'Серверная сеть основного ЦОД.'),
+    ('88888888-8888-8888-8888-888888888882', '10.10.10.0/24', '11111111-1111-1111-1111-111111111111', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaa1', 'Сеть управления и эксплуатационного доступа.'),
+    ('88888888-8888-8888-8888-888888888883', '10.20.0.0/24', '11111111-1111-1111-1111-111111111111', 'aaaaaaa2-aaaa-aaaa-aaaa-aaaaaaaaaaa2', 'Межплощадочный транзит резервного ЦОД.'),
+    ('88888888-8888-8888-8888-888888888884', '10.30.0.0/24', '22222222-2222-2222-2222-222222222222', 'bbbbbbb1-bbbb-bbbb-bbbb-bbbbbbbbbbb1', 'Офисный пользовательский сегмент СПБ.'),
+    ('88888888-8888-8888-8888-888888888885', '10.40.0.0/24', '33333333-3333-3333-3333-333333333333', 'ccccccc1-cccc-cccc-cccc-ccccccccccc1', 'Пул адресов удаленного VPN.')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.network_devices (id, name, category, vendor, model, region_id, rack_id, management_ip, status)
+INSERT INTO ipam.ip_addresses (id, prefix_id, address, dns_name, vrf, service, description)
 VALUES
-    ('906fcc9f-7f80-4c84-a86b-0498d39f33ad', 'core-sw-1', 'Switch', 'Cisco', 'Nexus 93180YC', '0ff438b7-f06a-4720-a44c-4fd3e8108b3a', '1af47f5b-6f2b-4e95-b753-c4c3ca4ab6e1', '10.0.20.10', 'active'),
-    ('a51a8f23-27be-4ccf-bafd-8f20cab03ca9', 'edge-fw-1', 'Firewall', 'Fortinet', 'FG-200F', '4f44f589-85f6-43cf-bb40-4fd3087f6ea0', '5d9b2fb1-60a2-46a3-aec1-4f4f9cc2c331', '172.20.44.10', 'active'),
-    ('d56b0a69-8719-46f4-a9a0-807ce316a112', 'branch-rtr-1', 'Router', 'Juniper', 'MX204', 'f75d9f85-145d-4926-919f-6fd88c2c636f', NULL, '10.10.32.10', 'active'),
-    ('ccf1fd4c-306c-43ab-b442-ef7a349ff69a', 'wlc-1', 'WirelessController', 'Cisco', '9800-L', '0ff438b7-f06a-4720-a44c-4fd3e8108b3a', 'b24226bc-6f8d-44e0-b1c5-36684a5903a8', '10.0.55.10', 'active')
+    ('99999999-9999-9999-9999-999999999991', '88888888-8888-8888-8888-888888888881', '10.10.0.10', 'zbx-core-01', 'Global', 'Monitoring', 'Мониторинг ядра.'),
+    ('99999999-9999-9999-9999-999999999992', '88888888-8888-8888-8888-888888888881', '10.10.0.20', 'fw-mow-1', 'Global', 'Security', 'Адрес management firewall.'),
+    ('99999999-9999-9999-9999-999999999993', '88888888-8888-8888-8888-888888888882', '10.10.10.5', 'core-sw-mow-1', 'Mgmt', 'Network', 'Управление core switch.'),
+    ('99999999-9999-9999-9999-999999999994', '88888888-8888-8888-8888-888888888883', '10.20.0.1', 'edge-rtr-mow-1', 'Transit', 'Routing', 'Основной адрес edge-router.'),
+    ('99999999-9999-9999-9999-999999999995', '88888888-8888-8888-8888-888888888884', '10.30.0.11', 'access-sw-spb-1', 'Office', 'Access', 'Управление access-switch СПБ.'),
+    ('99999999-9999-9999-9999-999999999996', '88888888-8888-8888-8888-888888888885', '10.40.0.100', 'vpn-user-pool-1', 'Remote', 'Corporate VPN', 'Пул удаленного доступа.'),
+    ('99999999-9999-9999-9999-999999999997', '88888888-8888-8888-8888-888888888885', '10.40.0.101', 'vpn-user-pool-2', 'Remote', 'Corporate VPN', 'Пул удаленного доступа.'),
+    ('99999999-9999-9999-9999-999999999998', '88888888-8888-8888-8888-888888888882', '10.10.10.25', 'srv-access-mow-1', 'Mgmt', 'Network', 'Управление серверным access.'),
+    ('99999999-9999-9999-9999-999999999999', '88888888-8888-8888-8888-888888888885', '10.40.0.10', 'vpn-gw-ekb-1', 'Remote', 'VPN Gateway', 'Шлюз WireGuard.')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.device_interfaces (id, device_id, name, interface_type, speed_mbps, is_up, connected_to)
+INSERT INTO ipam.vlans (id, vlan_number, name, region_id, datacenter_id, prefix_id, description)
 VALUES
-    ('f658da23-1e3b-4213-bf38-bf14cd9db806', '906fcc9f-7f80-4c84-a86b-0498d39f33ad', 'Ethernet1/1', 'uplink', 100000, true, 'edge-fw-1:port1'),
-    ('df583594-5600-4889-a357-7623de09b7ec', '906fcc9f-7f80-4c84-a86b-0498d39f33ad', 'Ethernet1/48', 'server', 10000, true, 'k8s-node-3:eth0'),
-    ('484ea6ed-59f6-4ec3-bc6b-d5ed975ebf08', 'a51a8f23-27be-4ccf-bafd-8f20cab03ca9', 'port1', 'wan', 10000, true, 'isp-rtk:xe-0/0/0'),
-    ('e4d42f0b-3637-4bbd-95b0-017cde99cc84', 'a51a8f23-27be-4ccf-bafd-8f20cab03ca9', 'port2', 'lan', 10000, true, 'core-sw-1:Ethernet1/1'),
-    ('88ba4d2b-aa74-47f7-8043-0ef7fa3a3b65', 'd56b0a69-8719-46f4-a9a0-807ce316a112', 'xe-0/0/0', 'wan', 10000, true, 'provider-cpe-1:xe0'),
-    ('2a5f76c5-3e5b-460c-8f8a-bf06d9d447db', 'ccf1fd4c-306c-43ab-b442-ef7a349ff69a', 'Gig0', 'mgmt', 1000, true, 'core-sw-1:Ethernet1/48')
+    ('12121212-1212-1212-1212-121212121211', 100, 'SRV-MOW-DC1', '11111111-1111-1111-1111-111111111111', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaa1', '88888888-8888-8888-8888-888888888881', 'Серверный сегмент основного ЦОД.'),
+    ('12121212-1212-1212-1212-121212121212', 110, 'MGMT-MOW-DC1', '11111111-1111-1111-1111-111111111111', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaa1', '88888888-8888-8888-8888-888888888882', 'Управление сетевым оборудованием.'),
+    ('12121212-1212-1212-1212-121212121213', 200, 'TRANSIT-MOW-DC2', '11111111-1111-1111-1111-111111111111', 'aaaaaaa2-aaaa-aaaa-aaaa-aaaaaaaaaaa2', '88888888-8888-8888-8888-888888888883', 'Транзит межплощадочного трафика.'),
+    ('12121212-1212-1212-1212-121212121214', 300, 'OFFICE-SPB', '22222222-2222-2222-2222-222222222222', 'bbbbbbb1-bbbb-bbbb-bbbb-bbbbbbbbbbb1', '88888888-8888-8888-8888-888888888884', 'Пользовательский VLAN СПБ.'),
+    ('12121212-1212-1212-1212-121212121215', 400, 'VPN-EKB', '33333333-3333-3333-3333-333333333333', 'ccccccc1-cccc-cccc-cccc-ccccccccccc1', '88888888-8888-8888-8888-888888888885', 'Корпоративный VPN-пул.')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.device_power_feeds (id, device_id, feed_name, source, voltage, power_watts, is_redundant)
+INSERT INTO ipam.vpn_tunnels (id, name, datacenter_id, device_id, vpn_type, description)
 VALUES
-    ('564e33e6-9d95-4ecf-b10b-7f053923f2de', '906fcc9f-7f80-4c84-a86b-0498d39f33ad', 'PSU-A', 'PDU-A1', 220, 450, true),
-    ('6f991295-ed56-45dd-887f-b8f2648bb2df', '906fcc9f-7f80-4c84-a86b-0498d39f33ad', 'PSU-B', 'PDU-B1', 220, 430, true),
-    ('111017de-c1ef-475e-b922-8f1db9f3d372', 'a51a8f23-27be-4ccf-bafd-8f20cab03ca9', 'PSU-A', 'PDU-D1', 220, 290, true),
-    ('eb78cde9-a841-484d-9f2d-0da06598e7dc', 'd56b0a69-8719-46f4-a9a0-807ce316a112', 'PSU-A', 'UPS-SPB-1', 220, 310, false),
-    ('00ce77eb-38f4-4cbf-b640-e4458d8ce2fc', 'ccf1fd4c-306c-43ab-b442-ef7a349ff69a', 'PSU-A', 'PDU-A2', 220, 180, false)
+    ('13131313-1313-1313-1313-131313131311', 'MOW-DC2 to SPB-DC1', 'aaaaaaa2-aaaa-aaaa-aaaa-aaaaaaaaaaa2', '55555555-5555-5555-5555-555555555553', 'IPsec', 'Основной site-to-site туннель между резервным ЦОД и СПБ.'),
+    ('13131313-1313-1313-1313-131313131312', 'EKB-DC1 to MOW-DC1', 'ccccccc1-cccc-cccc-cccc-ccccccccccc1', '55555555-5555-5555-5555-555555555555', 'WireGuard', 'Резервный туннель удаленной площадки в основной ЦОД.'),
+    ('13131313-1313-1313-1313-131313131313', 'SPB-DC1 backup overlay', 'bbbbbbb1-bbbb-bbbb-bbbb-bbbbbbbbbbb1', '55555555-5555-5555-5555-555555555554', 'GRE', 'Overlay-канал для тестового резерва.')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.cables (id, label, source_device, source_port, target_device, target_port, medium, length_meters, status)
+INSERT INTO ipam.corporate_vpns (id, name, vpn_type, description)
 VALUES
-    ('4b37f2c8-5c7b-4e68-b1fc-7212e83e6c58', 'CBL-CORE-FW-01', 'core-sw-1', 'Ethernet1/1', 'edge-fw-1', 'port2', 'fiber', 48.50, 'active'),
-    ('2a58a653-2be7-44cf-b2af-9d7ca2181dd8', 'CBL-WLC-CORE-01', 'wlc-1', 'Gig0', 'core-sw-1', 'Ethernet1/48', 'copper', 12.00, 'active'),
-    ('9037a8e8-c37f-42a6-9a16-e00d3ef2a486', 'CBL-BRANCH-ISP-01', 'branch-rtr-1', 'xe-0/0/0', 'provider-cpe-1', 'xe0', 'fiber', 320.00, 'active')
+    ('14141414-1414-1414-1414-141414141411', 'Сотрудники', 'SSL VPN', 'Удаленный доступ сотрудников к внутренним сервисам.'),
+    ('14141414-1414-1414-1414-141414141412', 'Подрядчики', 'OpenVPN', 'Изолированный доступ подрядчиков к служебным зонам.')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.rental_services (id, service_name, provider_id, region_id, contract_number, monthly_cost, currency, contract_due_date)
+INSERT INTO ipam.corporate_vpn_devices (corporate_vpn_id, device_id)
 VALUES
-    ('0fdd3a75-3ea4-4f4d-ae0a-3f3363c6eced', 'L2 канал до филиала СПБ', '7484a7e0-7fd2-4f0f-9628-21c90130e00f', 'f75d9f85-145d-4926-919f-6fd88c2c636f', 'RTK-2025-0091', 185000.00, 'RUB', NOW() + INTERVAL '11 months'),
-    ('661651fc-9d6e-4f66-9ed6-66fbe3bc4a7a', 'Резервный LTE канал', '18d28621-27f2-4841-bf2c-6a68e8c2a44b', '4f44f589-85f6-43cf-bb40-4fd3087f6ea0', 'MFN-2024-7782', 42000.00, 'RUB', NOW() + INTERVAL '5 months'),
-    ('a0f30453-3a7c-400d-b70e-2ea4e05f2cab', 'Облачный Kubernetes кластер', '40f1e3f4-2579-4038-a392-1f9183129f2b', '0ff438b7-f06a-4720-a44c-4fd3e8108b3a', 'YC-2026-1007', 96000.00, 'RUB', NOW() + INTERVAL '14 months')
+    ('14141414-1414-1414-1414-141414141411', '55555555-5555-5555-5555-555555555552'),
+    ('14141414-1414-1414-1414-141414141411', '55555555-5555-5555-5555-555555555555'),
+    ('14141414-1414-1414-1414-141414141412', '55555555-5555-5555-5555-555555555555')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.vpn_connections (id, name, vpn_type, local_endpoint, remote_endpoint, status, region_id)
+INSERT INTO ipam.virtual_machines (id, name, region_id, datacenter_id, cluster_name, primary_ip_address, cpu, memory_gb, status, description)
 VALUES
-    ('951cb2d2-2f49-4068-a531-d5b2f2d4dcb1', 'MSK-DC1 to SPB-EDGE', 'ipsec', '198.51.100.10', '203.0.113.44', 'active', 'f75d9f85-145d-4926-919f-6fd88c2c636f'),
-    ('6cc00e9b-c24e-4715-95e4-b19e9e7e785b', 'DMZ partner tunnel', 'ipsec', '198.51.100.20', '203.0.113.90', 'active', '4f44f589-85f6-43cf-bb40-4fd3087f6ea0')
+    ('15151515-1515-1515-1515-151515151511', 'zbx-proxy-mow', '11111111-1111-1111-1111-111111111111', 'aaaaaaa1-aaaa-aaaa-aaaa-aaaaaaaaaaa1', 'prod-cluster-mow', '10.10.0.10', 4, 8, 'running', 'Прокси мониторинга инфраструктуры.'),
+    ('15151515-1515-1515-1515-151515151512', 'netbox-sync-spb', '22222222-2222-2222-2222-222222222222', 'bbbbbbb1-bbbb-bbbb-bbbb-bbbbbbbbbbb1', 'office-cluster-spb', '10.30.0.20', 2, 4, 'running', 'Сервис синхронизации инвентаря.'),
+    ('15151515-1515-1515-1515-151515151513', 'vpn-collector-ekb', '33333333-3333-3333-3333-333333333333', 'ccccccc1-cccc-cccc-cccc-ccccccccccc1', 'edge-cluster-ekb', '10.40.0.30', 2, 4, 'stopped', 'Коллектор телеметрии VPN-сегмента.')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.wifi_networks (id, ssid, region_id, security, vlan_id, controller, coverage_zone)
+DO $$
+DECLARE
+    region_ids UUID[];
+    datacenter_ids UUID[];
+    rack_ids UUID[];
+    device_ids UUID[];
+    prefix_ids UUID[];
+    selected_region UUID;
+    selected_datacenter UUID;
+    selected_rack UUID;
+    selected_device UUID;
+    selected_interface UUID;
+    selected_prefix UUID;
+    selected_prefix_cidr TEXT;
+    selected_category TEXT;
+    selected_vpn_type TEXT;
+    selected_vm_status TEXT;
+    selected_dc_name TEXT;
+    selected_region_name TEXT;
+    selected_corp_vpn UUID;
+    host_octet INTEGER;
+    value_idx INTEGER;
+    device_categories TEXT[] := ARRAY['Коммутатор', 'FW', 'Маршрутизатор', 'VPN-шлюз'];
+    vpn_types TEXT[] := ARRAY['IPsec', 'WireGuard', 'GRE', 'OpenVPN', 'L2TP'];
+    vm_statuses TEXT[] := ARRAY['running', 'stopped', 'suspended'];
+BEGIN
+    FOR value_idx IN 1..8 LOOP
+        INSERT INTO ipam.regions (id, name, description)
+        VALUES (
+            ('70000000-0000-0000-0000-' || LPAD(value_idx::TEXT, 12, '0'))::UUID,
+            FORMAT('AUTO-REGION-%s', LPAD(value_idx::TEXT, 2, '0')),
+            FORMAT('Автогенерация демо-данных: регион %s', value_idx)
+        )
+        ON CONFLICT (name) DO NOTHING;
+    END LOOP;
+
+    SELECT ARRAY_AGG(id ORDER BY name) INTO region_ids FROM ipam.regions;
+    IF ARRAY_LENGTH(region_ids, 1) IS NULL THEN
+        RETURN;
+    END IF;
+
+    FOR value_idx IN 1..24 LOOP
+        selected_region := region_ids[1 + FLOOR(random() * ARRAY_LENGTH(region_ids, 1))::INT];
+
+        INSERT INTO ipam.datacenters (id, region_id, name, address, description)
+        VALUES (
+            ('71000000-0000-0000-0000-' || LPAD(value_idx::TEXT, 12, '0'))::UUID,
+            selected_region,
+            FORMAT('AUTO-DC-%s', LPAD(value_idx::TEXT, 3, '0')),
+            FORMAT('AUTO Street %s, Building %s', (value_idx * 3) % 90 + 1, (value_idx * 7) % 40 + 1),
+            'Автогенерация демо-ЦОД'
+        )
+        ON CONFLICT (region_id, name) DO NOTHING;
+    END LOOP;
+
+    SELECT ARRAY_AGG(id ORDER BY name) INTO datacenter_ids FROM ipam.datacenters;
+
+    FOR value_idx IN 1..48 LOOP
+        selected_datacenter := datacenter_ids[1 + FLOOR(random() * ARRAY_LENGTH(datacenter_ids, 1))::INT];
+        SELECT region_id, name INTO selected_region, selected_dc_name
+        FROM ipam.datacenters
+        WHERE id = selected_datacenter;
+
+        INSERT INTO ipam.racks (id, region_id, datacenter_id, name, identifier, unit_count, description)
+        VALUES (
+            ('72000000-0000-0000-0000-' || LPAD(value_idx::TEXT, 12, '0'))::UUID,
+            selected_region,
+            selected_datacenter,
+            FORMAT('AUTO-RACK-%s', LPAD(value_idx::TEXT, 3, '0')),
+            FORMAT('%s-AUTO-R%s', selected_dc_name, LPAD(value_idx::TEXT, 3, '0')),
+            24 + (value_idx % 20),
+            'Автогенерация демо-стойки'
+        )
+        ON CONFLICT (datacenter_id, identifier) DO NOTHING;
+    END LOOP;
+
+    SELECT ARRAY_AGG(id ORDER BY name) INTO rack_ids FROM ipam.racks;
+
+    FOR value_idx IN 1..96 LOOP
+        selected_rack := rack_ids[1 + FLOOR(random() * ARRAY_LENGTH(rack_ids, 1))::INT];
+
+        SELECT r.region_id, r.datacenter_id INTO selected_region, selected_datacenter
+        FROM ipam.racks r
+        WHERE r.id = selected_rack;
+
+        selected_category := device_categories[1 + FLOOR(random() * ARRAY_LENGTH(device_categories, 1))::INT];
+
+        INSERT INTO ipam.devices (id, region_id, datacenter_id, rack_id, rack_unit_start, rack_unit_size, name, category, description)
+        VALUES (
+            ('73000000-0000-0000-0000-' || LPAD(value_idx::TEXT, 12, '0'))::UUID,
+            selected_region,
+            selected_datacenter,
+            selected_rack,
+            1 + FLOOR(random() * 30)::INT,
+            1 + FLOOR(random() * 3)::INT,
+            FORMAT('auto-device-%s', LPAD(value_idx::TEXT, 4, '0')),
+            selected_category,
+            'Автогенерация демо-устройства'
+        )
+        ON CONFLICT (name) DO NOTHING;
+    END LOOP;
+
+    SELECT ARRAY_AGG(id ORDER BY name) INTO device_ids FROM ipam.devices;
+
+    FOR value_idx IN 1..192 LOOP
+        selected_device := device_ids[1 + FLOOR(random() * ARRAY_LENGTH(device_ids, 1))::INT];
+
+        INSERT INTO ipam.interfaces (id, device_id, name, interface_type, description)
+        VALUES (
+            ('74000000-0000-0000-0000-' || LPAD(value_idx::TEXT, 12, '0'))::UUID,
+            selected_device,
+            FORMAT('if-auto-%s', LPAD(value_idx::TEXT, 4, '0')),
+            CASE (value_idx % 5)
+                WHEN 0 THEN 'uplink'
+                WHEN 1 THEN 'lan'
+                WHEN 2 THEN 'wan'
+                WHEN 3 THEN 'trunk'
+                ELSE 'vpn'
+            END,
+            'Автогенерация демо-интерфейса'
+        )
+        ON CONFLICT (device_id, name) DO NOTHING;
+    END LOOP;
+
+    FOR value_idx IN 1..160 LOOP
+        SELECT i.id, i.device_id
+        INTO selected_interface, selected_device
+        FROM ipam.interfaces i
+        LEFT JOIN ipam.cables c ON c.interface_id = i.id
+        WHERE c.interface_id IS NULL
+        ORDER BY random()
+        LIMIT 1;
+
+        EXIT WHEN selected_interface IS NULL;
+
+        INSERT INTO ipam.cables (id, device_id, interface_id, name, cable_type, note)
+        VALUES (
+            ('75000000-0000-0000-0000-' || LPAD(value_idx::TEXT, 12, '0'))::UUID,
+            selected_device,
+            selected_interface,
+            FORMAT('AUTO-CBL-%s', LPAD(value_idx::TEXT, 4, '0')),
+            CASE (value_idx % 3)
+                WHEN 0 THEN 'Оптика'
+                WHEN 1 THEN 'Медь'
+                ELSE 'Виртуальный'
+            END,
+            'Автогенерация демо-кабеля'
+        )
+        ON CONFLICT (name) DO NOTHING;
+    END LOOP;
+
+    FOR value_idx IN 1..80 LOOP
+        selected_datacenter := datacenter_ids[1 + FLOOR(random() * ARRAY_LENGTH(datacenter_ids, 1))::INT];
+        SELECT region_id INTO selected_region
+        FROM ipam.datacenters
+        WHERE id = selected_datacenter;
+
+        INSERT INTO ipam.prefixes (id, cidr, region_id, datacenter_id, description)
+        VALUES (
+            ('76000000-0000-0000-0000-' || LPAD(value_idx::TEXT, 12, '0'))::UUID,
+            FORMAT('172.%s.%s.0/24', (16 + (value_idx % 100)), (value_idx * 7) % 254),
+            selected_region,
+            selected_datacenter,
+            'Автогенерация демо-префикса'
+        )
+        ON CONFLICT (cidr, datacenter_id) DO NOTHING;
+    END LOOP;
+
+    SELECT ARRAY_AGG(id ORDER BY cidr) INTO prefix_ids FROM ipam.prefixes;
+
+    FOR value_idx IN 1..240 LOOP
+        selected_prefix := prefix_ids[1 + FLOOR(random() * ARRAY_LENGTH(prefix_ids, 1))::INT];
+        SELECT p.cidr INTO selected_prefix_cidr
+        FROM ipam.prefixes p
+        WHERE p.id = selected_prefix;
+
+        host_octet := 10 + (value_idx % 200);
+
+        INSERT INTO ipam.ip_addresses (id, prefix_id, address, dns_name, vrf, service, description)
+        VALUES (
+            ('77000000-0000-0000-0000-' || LPAD(value_idx::TEXT, 12, '0'))::UUID,
+            selected_prefix,
+            FORMAT(
+                '%s.%s.%s.%s',
+                SPLIT_PART(SPLIT_PART(selected_prefix_cidr, '/', 1), '.', 1),
+                SPLIT_PART(SPLIT_PART(selected_prefix_cidr, '/', 1), '.', 2),
+                SPLIT_PART(SPLIT_PART(selected_prefix_cidr, '/', 1), '.', 3),
+                host_octet
+            ),
+            FORMAT('auto-host-%s', LPAD(value_idx::TEXT, 4, '0')),
+            CASE (value_idx % 3)
+                WHEN 0 THEN 'Global'
+                WHEN 1 THEN 'Mgmt'
+                ELSE 'Transit'
+            END,
+            CASE (value_idx % 4)
+                WHEN 0 THEN 'Network'
+                WHEN 1 THEN 'Monitoring'
+                WHEN 2 THEN 'Security'
+                ELSE 'Infra'
+            END,
+            'Автогенерация демо-IP'
+        )
+        ON CONFLICT (address, prefix_id) DO NOTHING;
+    END LOOP;
+
+    FOR value_idx IN 1..120 LOOP
+        selected_datacenter := datacenter_ids[1 + FLOOR(random() * ARRAY_LENGTH(datacenter_ids, 1))::INT];
+        SELECT region_id INTO selected_region
+        FROM ipam.datacenters
+        WHERE id = selected_datacenter;
+
+        SELECT p.id INTO selected_prefix
+        FROM ipam.prefixes p
+        WHERE p.datacenter_id = selected_datacenter
+        ORDER BY random()
+        LIMIT 1;
+
+        INSERT INTO ipam.vlans (id, vlan_number, name, region_id, datacenter_id, prefix_id, description)
+        VALUES (
+            ('78000000-0000-0000-0000-' || LPAD(value_idx::TEXT, 12, '0'))::UUID,
+            500 + value_idx,
+            FORMAT('AUTO-VLAN-%s', 500 + value_idx),
+            selected_region,
+            selected_datacenter,
+            selected_prefix,
+            'Автогенерация демо-VLAN'
+        )
+        ON CONFLICT (vlan_number, datacenter_id) DO NOTHING;
+    END LOOP;
+
+    FOR value_idx IN 1..48 LOOP
+        selected_device := device_ids[1 + FLOOR(random() * ARRAY_LENGTH(device_ids, 1))::INT];
+        SELECT d.datacenter_id INTO selected_datacenter
+        FROM ipam.devices d
+        WHERE d.id = selected_device;
+
+        selected_vpn_type := vpn_types[1 + FLOOR(random() * ARRAY_LENGTH(vpn_types, 1))::INT];
+
+        INSERT INTO ipam.vpn_tunnels (id, name, datacenter_id, device_id, vpn_type, description)
+        VALUES (
+            ('79000000-0000-0000-0000-' || LPAD(value_idx::TEXT, 12, '0'))::UUID,
+            FORMAT('AUTO-TUNNEL-%s', LPAD(value_idx::TEXT, 3, '0')),
+            selected_datacenter,
+            selected_device,
+            selected_vpn_type,
+            'Автогенерация демо-туннеля'
+        )
+        ON CONFLICT (name) DO NOTHING;
+    END LOOP;
+
+    FOR value_idx IN 1..12 LOOP
+        INSERT INTO ipam.corporate_vpns (id, name, vpn_type, description)
+        VALUES (
+            ('7a000000-0000-0000-0000-' || LPAD(value_idx::TEXT, 12, '0'))::UUID,
+            FORMAT('AUTO-CORP-VPN-%s', LPAD(value_idx::TEXT, 3, '0')),
+            vpn_types[1 + FLOOR(random() * ARRAY_LENGTH(vpn_types, 1))::INT],
+            'Автогенерация демо-корпоративного VPN'
+        )
+        ON CONFLICT (name) DO NOTHING;
+    END LOOP;
+
+    FOR selected_corp_vpn IN
+        SELECT id FROM ipam.corporate_vpns WHERE name LIKE 'AUTO-CORP-VPN-%'
+    LOOP
+        FOR value_idx IN 1..3 LOOP
+            selected_device := device_ids[1 + FLOOR(random() * ARRAY_LENGTH(device_ids, 1))::INT];
+            INSERT INTO ipam.corporate_vpn_devices (corporate_vpn_id, device_id)
+            VALUES (selected_corp_vpn, selected_device)
+            ON CONFLICT DO NOTHING;
+        END LOOP;
+    END LOOP;
+
+    FOR value_idx IN 1..96 LOOP
+        selected_datacenter := datacenter_ids[1 + FLOOR(random() * ARRAY_LENGTH(datacenter_ids, 1))::INT];
+        SELECT d.region_id, r.name
+        INTO selected_region, selected_region_name
+        FROM ipam.datacenters d
+        JOIN ipam.regions r ON r.id = d.region_id
+        WHERE d.id = selected_datacenter;
+
+        SELECT ip.address
+        INTO selected_prefix_cidr
+        FROM ipam.ip_addresses ip
+        JOIN ipam.prefixes p ON p.id = ip.prefix_id
+        WHERE p.datacenter_id = selected_datacenter
+        ORDER BY random()
+        LIMIT 1;
+
+        selected_vm_status := vm_statuses[1 + FLOOR(random() * ARRAY_LENGTH(vm_statuses, 1))::INT];
+
+        INSERT INTO ipam.virtual_machines (id, name, region_id, datacenter_id, cluster_name, primary_ip_address, cpu, memory_gb, status, description)
+        VALUES (
+            ('7b000000-0000-0000-0000-' || LPAD(value_idx::TEXT, 12, '0'))::UUID,
+            FORMAT('auto-vm-%s', LPAD(value_idx::TEXT, 4, '0')),
+            selected_region,
+            selected_datacenter,
+            FORMAT('cluster-%s', (value_idx % 12) + 1),
+            selected_prefix_cidr,
+            2 + (value_idx % 12),
+            4 + (value_idx % 60),
+            selected_vm_status,
+            FORMAT('Автогенерация VM (%s)', selected_region_name)
+        )
+        ON CONFLICT (name) DO NOTHING;
+    END LOOP;
+END $$;
+
+INSERT INTO ipam.change_journal (id, happened_at, user_login, user_full_name, action, resource, entity_id, entity_name)
 VALUES
-    ('008c9af4-89f1-4e02-a6b0-f151e8ed8f57', 'Corp-Staff', '0ff438b7-f06a-4720-a44c-4fd3e8108b3a', 'WPA2-Enterprise', '6711773d-f981-4e10-9d48-0c9655d5734b', 'wlc-1', 'Этажи 3-8'),
-    ('9f13310c-f9be-4d12-bb66-5d17861f1528', 'Corp-Guest', '0ff438b7-f06a-4720-a44c-4fd3e8108b3a', 'WPA2-PSK', 'fb30ed4d-305f-467d-ad3c-95d0f6ec3b21', 'wlc-1', 'Лобби и переговорные')
+    ('16161616-1616-1616-1616-161616161611', NOW() - INTERVAL '2 hours', 'netadmin', 'Иван Орлов', 'added', 'regions', '11111111-1111-1111-1111-111111111111', 'Москва'),
+    ('16161616-1616-1616-1616-161616161612', NOW() - INTERVAL '95 minutes', 'netadmin', 'Иван Орлов', 'updated', 'racks', '44444444-4444-4444-4444-444444444441', 'Стойка Core-01'),
+    ('16161616-1616-1616-1616-161616161613', NOW() - INTERVAL '70 minutes', 'noc', 'Анна Смирнова', 'updated', 'devices', '55555555-5555-5555-5555-555555555552', 'fw-mow-1'),
+    ('16161616-1616-1616-1616-161616161614', NOW() - INTERVAL '40 minutes', 'netadmin', 'Иван Орлов', 'added', 'ipAddresses', '99999999-9999-9999-9999-999999999995', '10.30.0.11'),
+    ('16161616-1616-1616-1616-161616161615', NOW() - INTERVAL '10 minutes', 'netadmin', 'Иван Орлов', 'deleted', 'cables', NULL, 'AUTO-CBL-0154')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO ipam.virtual_machines (id, name, cluster_name, region_id, cpu, memory_gb, status, provider_id, primary_ip_id)
-VALUES
-    ('69f4979d-b29f-4154-97be-1dfb93f96679', 'vm-monitoring-01', 'k8s-prod', '0ff438b7-f06a-4720-a44c-4fd3e8108b3a', 8, 16, 'running', '40f1e3f4-2579-4038-a392-1f9183129f2b', '26312a6c-ad17-4d2a-af4c-cd45faf22d7f'),
-    ('8f52d41c-a84c-4681-a26c-0ab4c376ccb5', 'vm-netbox-sync', 'k8s-prod', '0ff438b7-f06a-4720-a44c-4fd3e8108b3a', 4, 8, 'running', '40f1e3f4-2579-4038-a392-1f9183129f2b', '2adce2f9-a5e0-4d98-bd51-3a6569c9ccf6'),
-    ('2cd33379-1392-43e7-a67a-159f8656719e', 'vm-branch-cache', 'edge-spb', 'f75d9f85-145d-4926-919f-6fd88c2c636f', 2, 4, 'stopped', NULL, '0f7f86c4-e2df-4f8d-9144-67a13767f574')
-ON CONFLICT DO NOTHING;

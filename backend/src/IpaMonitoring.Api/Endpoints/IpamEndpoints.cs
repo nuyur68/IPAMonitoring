@@ -1,5 +1,7 @@
-﻿using IpaMonitoring.Modules.Ipam.Application.Dtos;
+﻿using System.Security.Claims;
+using IpaMonitoring.Modules.Ipam.Application.Dtos;
 using IpaMonitoring.Modules.Ipam.Application.Interfaces;
+using IpaMonitoring.Modules.Ipam.Contracts.Requests;
 using IpaMonitoring.Modules.Ipam.Contracts.Responses;
 
 namespace IpaMonitoring.Api.Endpoints;
@@ -16,151 +18,249 @@ public static class IpamEndpoints
             return Results.Ok(ToSnapshotResponse(snapshot));
         });
 
-        group.MapGet("/regions", async (IIpamReadService readService, CancellationToken cancellationToken) =>
+        group.MapGet("/change-journal", async (
+            string? userLogin,
+            int? take,
+            IIpamReadService readService,
+            ILoggerFactory loggerFactory,
+            CancellationToken cancellationToken) =>
         {
-            var regions = await readService.GetRegionsAsync(cancellationToken);
-            return Results.Ok(regions.Select(ToRegionResponse).ToArray());
+            try
+            {
+                var entries = await readService.GetChangeJournalAsync(userLogin, take ?? 200, cancellationToken);
+                return Results.Ok(entries.Select(ToChangeJournalResponse).ToArray());
+            }
+            catch (Exception exception)
+            {
+                var logger = loggerFactory.CreateLogger("IpamChangeJournal");
+                logger.LogError(exception, "Failed to load IPAM change journal.");
+                return Results.Ok(Array.Empty<ChangeJournalEntryResponse>());
+            }
         });
 
-        group.MapGet("/cables", async (IIpamReadService readService, CancellationToken cancellationToken) =>
+        group.MapPost("/bulk-delete", async (
+            BulkDeleteIpamRequest request,
+            HttpContext httpContext,
+            IIpamWriteService writeService,
+            CancellationToken cancellationToken) =>
         {
-            var cables = await readService.GetCablesAsync(cancellationToken);
-            return Results.Ok(cables.Select(ToCableResponse).ToArray());
+            if (request.Ids is null || request.Ids.Count == 0)
+            {
+                return Results.BadRequest("Нужно передать хотя бы один идентификатор для удаления.");
+            }
+
+            var actor = ResolveActor(httpContext);
+            var deleted = await writeService.BulkDeleteAsync(
+                request.Resource,
+                request.Ids,
+                actor.Login,
+                actor.FullName,
+                cancellationToken);
+            return Results.Ok(new BulkDeleteIpamResponse(request.Resource, deleted));
         });
 
-        group.MapGet("/racks", async (IIpamReadService readService, CancellationToken cancellationToken) =>
+        group.MapPost("/quick-add", async (
+            QuickAddIpamRequest request,
+            HttpContext httpContext,
+            IIpamWriteService writeService,
+            CancellationToken cancellationToken) =>
         {
-            var racks = await readService.GetRacksAsync(cancellationToken);
-            return Results.Ok(racks.Select(ToRackResponse).ToArray());
+            if (string.IsNullOrWhiteSpace(request.Resource))
+            {
+                return Results.BadRequest("Нужно указать ресурс для добавления.");
+            }
+
+            var actor = ResolveActor(httpContext);
+            var createdId = await writeService.QuickAddAsync(
+                request.Resource,
+                actor.Login,
+                actor.FullName,
+                cancellationToken);
+            return Results.Ok(new QuickAddIpamResponse(request.Resource, createdId));
         });
 
-        group.MapGet("/rentals", async (IIpamReadService readService, CancellationToken cancellationToken) =>
+        group.MapPost("/entity", async (
+            UpsertIpamEntityRequest request,
+            HttpContext httpContext,
+            IIpamWriteService writeService,
+            CancellationToken cancellationToken) =>
         {
-            var rentals = await readService.GetRentalsAsync(cancellationToken);
-            return Results.Ok(rentals.Select(ToRentalResponse).ToArray());
+            if (string.IsNullOrWhiteSpace(request.Resource))
+            {
+                return Results.BadRequest(new UpsertIpamEntityResponse("", null, false, "Нужно указать ресурс."));
+            }
+
+            var actor = ResolveActor(httpContext);
+            Guid? createdId;
+            try
+            {
+                createdId = await writeService.CreateEntityAsync(
+                    request.Resource,
+                    request.Data,
+                    actor.Login,
+                    actor.FullName,
+                    cancellationToken);
+            }
+            catch (InvalidOperationException exception)
+            {
+                return Results.BadRequest(new UpsertIpamEntityResponse(request.Resource, null, false, exception.Message));
+            }
+
+            return createdId is not null
+                ? Results.Ok(new UpsertIpamEntityResponse(request.Resource, createdId, true, "Элемент добавлен."))
+                : Results.BadRequest(new UpsertIpamEntityResponse(request.Resource, null, false, "Не удалось добавить элемент."));
         });
 
-        group.MapGet("/devices", async (IIpamReadService readService, CancellationToken cancellationToken) =>
+        group.MapPut("/entity/{id:guid}", async (
+            Guid id,
+            UpsertIpamEntityRequest request,
+            HttpContext httpContext,
+            IIpamWriteService writeService,
+            CancellationToken cancellationToken) =>
         {
-            var devices = await readService.GetDevicesAsync(cancellationToken);
-            return Results.Ok(devices.Select(ToNetworkDeviceResponse).ToArray());
+            if (string.IsNullOrWhiteSpace(request.Resource))
+            {
+                return Results.BadRequest(new UpsertIpamEntityResponse("", null, false, "Нужно указать ресурс."));
+            }
+
+            var actor = ResolveActor(httpContext);
+            bool updated;
+            try
+            {
+                updated = await writeService.UpdateEntityAsync(
+                    request.Resource,
+                    id,
+                    request.Data,
+                    actor.Login,
+                    actor.FullName,
+                    cancellationToken);
+            }
+            catch (InvalidOperationException exception)
+            {
+                return Results.BadRequest(new UpsertIpamEntityResponse(request.Resource, id, false, exception.Message));
+            }
+
+            return updated
+                ? Results.Ok(new UpsertIpamEntityResponse(request.Resource, id, true, "Элемент обновлен."))
+                : Results.BadRequest(new UpsertIpamEntityResponse(request.Resource, id, false, "Не удалось обновить элемент."));
         });
 
-        group.MapGet("/device-interfaces", async (Guid? deviceId, IIpamReadService readService, CancellationToken cancellationToken) =>
+        group.MapPost("/racks/{rackId:guid}/assign-device", async (
+            Guid rackId,
+            AssignRackDeviceRequest request,
+            HttpContext httpContext,
+            IIpamWriteService writeService,
+            CancellationToken cancellationToken) =>
         {
-            var interfaces = await readService.GetDeviceInterfacesAsync(deviceId, cancellationToken);
-            return Results.Ok(interfaces.Select(ToDeviceInterfaceResponse).ToArray());
+            if (request.UnitStart <= 0 || request.UnitSize <= 0)
+            {
+                return Results.BadRequest(new RackDeviceActionResponse(false, null, "Номер юнита и размер должны быть больше нуля."));
+            }
+
+            var actor = ResolveActor(httpContext);
+            var assigned = await writeService.AssignDeviceToRackAsync(
+                rackId,
+                request.DeviceId,
+                request.UnitStart,
+                request.UnitSize,
+                actor.Login,
+                actor.FullName,
+                cancellationToken);
+
+            return assigned
+                ? Results.Ok(new RackDeviceActionResponse(true, request.DeviceId, "Устройство размещено в стойке."))
+                : Results.BadRequest(new RackDeviceActionResponse(false, null, "Не удалось разместить устройство в выбранном слоте."));
         });
 
-        group.MapGet("/device-power", async (Guid? deviceId, IIpamReadService readService, CancellationToken cancellationToken) =>
+        group.MapPost("/racks/{rackId:guid}/create-device", async (
+            Guid rackId,
+            CreateRackDeviceRequest request,
+            HttpContext httpContext,
+            IIpamWriteService writeService,
+            CancellationToken cancellationToken) =>
         {
-            var powerFeeds = await readService.GetDevicePowerFeedsAsync(deviceId, cancellationToken);
-            return Results.Ok(powerFeeds.Select(ToDevicePowerFeedResponse).ToArray());
-        });
+            if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.Category))
+            {
+                return Results.BadRequest(new RackDeviceActionResponse(false, null, "Имя и категория устройства обязательны."));
+            }
 
-        group.MapGet("/vrfs", async (IIpamReadService readService, CancellationToken cancellationToken) =>
-        {
-            var vrfs = await readService.GetVrfsAsync(cancellationToken);
-            return Results.Ok(vrfs.Select(ToVrfResponse).ToArray());
-        });
+            var actor = ResolveActor(httpContext);
+            var createdId = await writeService.CreateDeviceInRackAsync(
+                rackId,
+                request.Name,
+                request.Category,
+                request.UnitStart,
+                request.UnitSize,
+                actor.Login,
+                actor.FullName,
+                cancellationToken);
 
-        group.MapGet("/vlans", async (IIpamReadService readService, CancellationToken cancellationToken) =>
-        {
-            var vlans = await readService.GetVlansAsync(cancellationToken);
-            return Results.Ok(vlans.Select(ToVlanResponse).ToArray());
-        });
-
-        group.MapGet("/prefixes", async (Guid? vrfId, IIpamReadService readService, CancellationToken cancellationToken) =>
-        {
-            var prefixes = await readService.GetPrefixesAsync(vrfId, cancellationToken);
-            return Results.Ok(prefixes.Select(ToPrefixResponse).ToArray());
-        });
-
-        group.MapGet("/ips", async (Guid? prefixId, Guid? vrfId, IIpamReadService readService, CancellationToken cancellationToken) =>
-        {
-            var ipAddresses = await readService.GetIpAddressesAsync(prefixId, vrfId, cancellationToken);
-            return Results.Ok(ipAddresses.Select(ToIpAddressResponse).ToArray());
-        });
-
-        group.MapGet("/vpn", async (IIpamReadService readService, CancellationToken cancellationToken) =>
-        {
-            var vpns = await readService.GetVpnConnectionsAsync(cancellationToken);
-            return Results.Ok(vpns.Select(ToVpnResponse).ToArray());
-        });
-
-        group.MapGet("/wifi", async (IIpamReadService readService, CancellationToken cancellationToken) =>
-        {
-            var wifiNetworks = await readService.GetWifiNetworksAsync(cancellationToken);
-            return Results.Ok(wifiNetworks.Select(ToWifiResponse).ToArray());
-        });
-
-        group.MapGet("/providers", async (IIpamReadService readService, CancellationToken cancellationToken) =>
-        {
-            var providers = await readService.GetProvidersAsync(cancellationToken);
-            return Results.Ok(providers.Select(ToProviderResponse).ToArray());
-        });
-
-        group.MapGet("/vms", async (IIpamReadService readService, CancellationToken cancellationToken) =>
-        {
-            var vms = await readService.GetVirtualMachinesAsync(cancellationToken);
-            return Results.Ok(vms.Select(ToVirtualMachineResponse).ToArray());
-        });
-
-        group.MapGet("/segments", async (IIpamReadService readService, CancellationToken cancellationToken) =>
-        {
-            var segments = await readService.GetSegmentsAsync(cancellationToken);
-            return Results.Ok(segments.Select(ToNetworkSegmentResponse).ToArray());
+            return createdId is not null
+                ? Results.Ok(new RackDeviceActionResponse(true, createdId, "Устройство создано и размещено в стойке."))
+                : Results.BadRequest(new RackDeviceActionResponse(false, null, "Не удалось создать устройство в выбранном слоте."));
         });
 
         return group;
+    }
+
+    private static (string Login, string FullName) ResolveActor(HttpContext httpContext)
+    {
+        var login = httpContext.User.FindFirstValue(ClaimTypes.Name)
+            ?? httpContext.Request.Headers["X-User-Login"].FirstOrDefault();
+        var fullName = httpContext.User.FindFirstValue("full_name")
+            ?? httpContext.User.FindFirstValue(ClaimTypes.GivenName)
+            ?? httpContext.Request.Headers["X-User-FullName"].FirstOrDefault();
+
+        return (
+            string.IsNullOrWhiteSpace(login) ? "netadmin" : login.Trim(),
+            string.IsNullOrWhiteSpace(fullName) ? "Иван Орлов" : fullName.Trim());
+    }
+
+    private static ChangeJournalEntryResponse ToChangeJournalResponse(ChangeJournalEntryDto entry)
+    {
+        return new ChangeJournalEntryResponse(
+            entry.Id,
+            entry.HappenedAt,
+            entry.UserLogin,
+            entry.UserFullName,
+            entry.Action,
+            entry.Resource,
+            entry.EntityId,
+            entry.EntityName);
     }
 
     private static IpamSnapshotResponse ToSnapshotResponse(IpamSnapshotDto snapshot)
     {
         return new IpamSnapshotResponse(
             snapshot.Regions.Select(ToRegionResponse).ToArray(),
-            snapshot.Cables.Select(ToCableResponse).ToArray(),
+            snapshot.Datacenters.Select(ToDatacenterResponse).ToArray(),
             snapshot.Racks.Select(ToRackResponse).ToArray(),
-            snapshot.Rentals.Select(ToRentalResponse).ToArray(),
-            snapshot.Devices.Select(ToNetworkDeviceResponse).ToArray(),
-            snapshot.DeviceInterfaces.Select(ToDeviceInterfaceResponse).ToArray(),
-            snapshot.DevicePowerFeeds.Select(ToDevicePowerFeedResponse).ToArray(),
+            snapshot.Devices.Select(ToDeviceResponse).ToArray(),
+            snapshot.Cables.Select(ToCableResponse).ToArray(),
+            snapshot.DeviceInterfaces.Select(ToInterfaceResponse).ToArray(),
             snapshot.Prefixes.Select(ToPrefixResponse).ToArray(),
             snapshot.IpAddresses.Select(ToIpAddressResponse).ToArray(),
-            snapshot.VpnConnections.Select(ToVpnResponse).ToArray(),
-            snapshot.WifiNetworks.Select(ToWifiResponse).ToArray(),
             snapshot.Vlans.Select(ToVlanResponse).ToArray(),
-            snapshot.Vrfs.Select(ToVrfResponse).ToArray(),
-            snapshot.Providers.Select(ToProviderResponse).ToArray(),
-            snapshot.VirtualMachines.Select(ToVirtualMachineResponse).ToArray(),
-            snapshot.Segments.Select(ToNetworkSegmentResponse).ToArray());
+            snapshot.VpnTunnels.Select(ToVpnTunnelResponse).ToArray(),
+            snapshot.CorporateVpns.Select(ToCorporateVpnResponse).ToArray(),
+            snapshot.VirtualMachines.Select(ToVirtualMachineResponse).ToArray());
     }
 
     private static RegionResponse ToRegionResponse(RegionDto region)
     {
-        return new RegionResponse(
-            region.Id,
-            region.Name,
-            region.Code,
-            region.Country,
-            region.City,
-            region.Address,
-            region.ParentRegionId,
-            region.ParentRegionName);
+        return new RegionResponse(region.Id, region.Name, region.Description, region.DatacenterCount);
     }
 
-    private static CableResponse ToCableResponse(CableDto cable)
+    private static DatacenterResponse ToDatacenterResponse(DatacenterDto datacenter)
     {
-        return new CableResponse(
-            cable.Id,
-            cable.Label,
-            cable.SourceDevice,
-            cable.SourcePort,
-            cable.TargetDevice,
-            cable.TargetPort,
-            cable.Medium,
-            cable.LengthMeters,
-            cable.Status);
+        return new DatacenterResponse(
+            datacenter.Id,
+            datacenter.Name,
+            datacenter.RegionId,
+            datacenter.RegionName,
+            datacenter.Address,
+            datacenter.Description,
+            datacenter.RackCount);
     }
 
     private static RackResponse ToRackResponse(RackDto rack)
@@ -170,109 +270,69 @@ public static class IpamEndpoints
             rack.Name,
             rack.RegionId,
             rack.RegionName,
-            rack.Row,
-            rack.CapacityUnits,
-            rack.OccupiedUnits,
-            rack.FreeUnits);
+            rack.DatacenterId,
+            rack.DatacenterName,
+            rack.Identifier,
+            rack.UnitCount,
+            rack.DeviceCount,
+            rack.Description);
     }
 
-    private static RentalServiceResponse ToRentalResponse(RentalServiceDto rental)
-    {
-        return new RentalServiceResponse(
-            rental.Id,
-            rental.ServiceName,
-            rental.ProviderId,
-            rental.ProviderName,
-            rental.RegionId,
-            rental.RegionName,
-            rental.ContractNumber,
-            rental.MonthlyCost,
-            rental.Currency,
-            rental.ContractDueDate);
-    }
-
-    private static NetworkDeviceResponse ToNetworkDeviceResponse(NetworkDeviceDto device)
+    private static NetworkDeviceResponse ToDeviceResponse(NetworkDeviceDto device)
     {
         return new NetworkDeviceResponse(
             device.Id,
             device.Name,
-            device.Category,
-            device.Vendor,
-            device.Model,
             device.RegionId,
             device.RegionName,
+            device.DatacenterId,
+            device.DatacenterName,
             device.RackId,
             device.RackName,
-            device.ManagementIp,
-            device.Status);
+            device.RackUnitStart,
+            device.RackUnitSize,
+            device.Category,
+            device.Description,
+            device.InterfaceCount);
     }
 
-    private static DeviceInterfaceResponse ToDeviceInterfaceResponse(DeviceInterfaceDto deviceInterface)
+    private static CableResponse ToCableResponse(CableDto cable)
+    {
+        return new CableResponse(
+            cable.Id,
+            cable.Name,
+            cable.DeviceId,
+            cable.DeviceName,
+            cable.InterfaceId,
+            cable.InterfaceName,
+            cable.CableType,
+            cable.Note);
+    }
+
+    private static DeviceInterfaceResponse ToInterfaceResponse(DeviceInterfaceDto deviceInterface)
     {
         return new DeviceInterfaceResponse(
             deviceInterface.Id,
+            deviceInterface.Name,
             deviceInterface.DeviceId,
             deviceInterface.DeviceName,
-            deviceInterface.Name,
             deviceInterface.InterfaceType,
-            deviceInterface.SpeedMbps,
-            deviceInterface.IsUp,
-            deviceInterface.ConnectedTo);
-    }
-
-    private static DevicePowerFeedResponse ToDevicePowerFeedResponse(DevicePowerFeedDto powerFeed)
-    {
-        return new DevicePowerFeedResponse(
-            powerFeed.Id,
-            powerFeed.DeviceId,
-            powerFeed.DeviceName,
-            powerFeed.FeedName,
-            powerFeed.Source,
-            powerFeed.Voltage,
-            powerFeed.PowerWatts,
-            powerFeed.IsRedundant);
-    }
-
-    private static NetworkSegmentResponse ToNetworkSegmentResponse(NetworkSegmentDto segment)
-    {
-        return new NetworkSegmentResponse(
-            segment.Id,
-            segment.Cidr,
-            segment.Vrf,
-            segment.Site,
-            segment.Tenant,
-            segment.UsedAddresses,
-            segment.FreeAddresses,
-            segment.TotalAddresses,
-            segment.UtilizationPercent);
-    }
-
-    private static VrfResponse ToVrfResponse(VrfDto vrf)
-    {
-        return new VrfResponse(vrf.Id, vrf.Name, vrf.RouteDistinguisher, vrf.Description);
-    }
-
-    private static VlanResponse ToVlanResponse(VlanDto vlan)
-    {
-        return new VlanResponse(vlan.Id, vlan.Number, vlan.Name, vlan.Site, vlan.VrfId, vlan.VrfName, vlan.Description);
+            deviceInterface.CableId,
+            deviceInterface.CableName,
+            deviceInterface.Description);
     }
 
     private static PrefixResponse ToPrefixResponse(PrefixDto prefix)
     {
         return new PrefixResponse(
             prefix.Id,
-            prefix.Cidr,
-            prefix.VrfId,
-            prefix.VrfName,
-            prefix.VlanId,
-            prefix.VlanNumber,
-            prefix.Site,
-            prefix.Tenant,
-            prefix.Status,
-            prefix.UsedAddresses,
-            prefix.FreeAddresses,
-            prefix.TotalAddresses,
-            prefix.UtilizationPercent);
+            prefix.Prefix,
+            prefix.ChildCount,
+            prefix.RegionId,
+            prefix.RegionName,
+            prefix.DatacenterId,
+            prefix.DatacenterName,
+            prefix.Description);
     }
 
     private static IpAddressResponse ToIpAddressResponse(IpAddressDto ipAddress)
@@ -281,61 +341,68 @@ public static class IpamEndpoints
             ipAddress.Id,
             ipAddress.Address,
             ipAddress.PrefixId,
-            ipAddress.PrefixCidr,
-            ipAddress.VrfId,
-            ipAddress.VrfName,
-            ipAddress.Role,
-            ipAddress.Status,
+            ipAddress.Prefix,
             ipAddress.DnsName,
+            ipAddress.Vrf,
+            ipAddress.Service,
             ipAddress.Description);
     }
 
-    private static VpnConnectionResponse ToVpnResponse(VpnConnectionDto vpn)
+    private static VlanResponse ToVlanResponse(VlanDto vlan)
+    {
+        return new VlanResponse(
+            vlan.Id,
+            vlan.Number,
+            vlan.Name,
+            vlan.RegionId,
+            vlan.RegionName,
+            vlan.DatacenterId,
+            vlan.DatacenterName,
+            vlan.PrefixId,
+            vlan.Prefix,
+            vlan.Description);
+    }
+
+    private static VpnConnectionResponse ToVpnTunnelResponse(VpnConnectionDto tunnel)
     {
         return new VpnConnectionResponse(
-            vpn.Id,
-            vpn.Name,
-            vpn.VpnType,
-            vpn.LocalEndpoint,
-            vpn.RemoteEndpoint,
-            vpn.Status,
-            vpn.RegionId,
-            vpn.RegionName);
+            tunnel.Id,
+            tunnel.Name,
+            tunnel.DatacenterId,
+            tunnel.DatacenterName,
+            tunnel.DeviceId,
+            tunnel.DeviceName,
+            tunnel.VpnType,
+            tunnel.Description);
     }
 
-    private static WifiNetworkResponse ToWifiResponse(WifiNetworkDto wifi)
+    private static CorporateVpnResponse ToCorporateVpnResponse(CorporateVpnDto corporateVpn)
     {
-        return new WifiNetworkResponse(
-            wifi.Id,
-            wifi.Ssid,
-            wifi.RegionId,
-            wifi.RegionName,
-            wifi.Security,
-            wifi.VlanId,
-            wifi.VlanNumber,
-            wifi.Controller,
-            wifi.CoverageZone);
+        return new CorporateVpnResponse(
+            corporateVpn.Id,
+            corporateVpn.Name,
+            corporateVpn.VpnType,
+            corporateVpn.DeviceCount,
+            corporateVpn.DeviceIdsCsv,
+            corporateVpn.DeviceNames);
     }
 
-    private static ProviderResponse ToProviderResponse(ProviderDto provider)
-    {
-        return new ProviderResponse(provider.Id, provider.Name, provider.ServiceType, provider.ContactEmail, provider.Phone);
-    }
-
-    private static VirtualMachineResponse ToVirtualMachineResponse(VirtualMachineDto vm)
+    private static VirtualMachineResponse ToVirtualMachineResponse(VirtualMachineDto virtualMachine)
     {
         return new VirtualMachineResponse(
-            vm.Id,
-            vm.Name,
-            vm.Cluster,
-            vm.RegionId,
-            vm.RegionName,
-            vm.Cpu,
-            vm.MemoryGb,
-            vm.Status,
-            vm.ProviderId,
-            vm.ProviderName,
-            vm.PrimaryIpId,
-            vm.PrimaryIpAddress);
+            virtualMachine.Id,
+            virtualMachine.Name,
+            virtualMachine.RegionId,
+            virtualMachine.RegionName,
+            virtualMachine.DatacenterId,
+            virtualMachine.DatacenterName,
+            virtualMachine.ClusterName,
+            virtualMachine.PrimaryIpAddress,
+            virtualMachine.Cpu,
+            virtualMachine.MemoryGb,
+            virtualMachine.Status,
+            virtualMachine.Description);
     }
 }
+
+

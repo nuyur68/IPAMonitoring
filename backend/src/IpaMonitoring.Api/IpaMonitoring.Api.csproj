@@ -11,6 +11,10 @@
     <ProjectReference Include="..\Modules\LogAnalytics\IpaMonitoring.Modules.LogAnalytics.Contracts\IpaMonitoring.Modules.LogAnalytics.Contracts.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="System.DirectoryServices.Protocols" Version="10.0.0" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>

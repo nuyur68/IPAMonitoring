@@ -3,9 +3,5 @@
 public sealed record RegionResponse(
     Guid Id,
     string Name,
-    string Code,
-    string Country,
-    string City,
-    string Address,
-    Guid? ParentRegionId,
-    string? ParentRegionName);
+    string Description,
+    int DatacenterCount);

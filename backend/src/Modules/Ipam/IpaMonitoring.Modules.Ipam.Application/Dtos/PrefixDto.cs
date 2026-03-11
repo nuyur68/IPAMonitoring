@@ -2,15 +2,10 @@
 
 public sealed record PrefixDto(
     Guid Id,
-    string Cidr,
-    Guid VrfId,
-    string VrfName,
-    Guid? VlanId,
-    int? VlanNumber,
-    string Site,
-    string Tenant,
-    string Status,
-    int UsedAddresses,
-    int FreeAddresses,
-    int TotalAddresses,
-    double UtilizationPercent);
+    string Prefix,
+    int ChildCount,
+    Guid RegionId,
+    string RegionName,
+    Guid DatacenterId,
+    string DatacenterName,
+    string Description);

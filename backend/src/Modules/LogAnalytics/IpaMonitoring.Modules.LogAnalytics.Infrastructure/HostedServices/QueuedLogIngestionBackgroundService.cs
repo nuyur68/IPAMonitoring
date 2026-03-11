@@ -24,6 +24,7 @@ public sealed class QueuedLogIngestionBackgroundService(
             var result = await ingestionService.IngestAsync(
                 batch.Source,
                 batch.Lines,
+                batch.Context,
                 batch.BatchId,
                 batch.EnqueuedAt,
                 stoppingToken);

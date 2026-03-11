@@ -17,5 +17,5 @@ npm run dev
 
 Set API endpoint via `.env`:
 ```env
-VITE_API_BASE_URL=http://localhost:5080
+VITE_API_BASE_URL=http://localhost:5062
 ```
