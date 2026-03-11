@@ -8,6 +8,8 @@ import IpamWorkspacePage from "@/modules/ipam/pages/IpamWorkspacePage.vue";
 import RackDetailsPage from "@/modules/ipam/pages/RackDetailsPage.vue";
 import SystemChangeJournalPage from "@/modules/ipam/pages/SystemChangeJournalPage.vue";
 import LogsDeviceDetailsPage from "@/modules/logs/pages/LogsDeviceDetailsPage.vue";
+import LogsMapPage from "@/modules/logs/pages/LogsMapPage.vue";
+import LogsSettingsPage from "@/modules/logs/pages/LogsSettingsPage.vue";
 import LogsWorkspacePage from "@/modules/logs/pages/LogsWorkspacePage.vue";
 import UserProfilePage from "@/modules/profile/pages/UserProfilePage.vue";
 
@@ -88,6 +90,18 @@ const router = createRouter({
       name: "logsDeviceDetails",
       component: LogsDeviceDetailsPage,
       meta: { title: "Monitoring / Карточка устройства", requiresAuth: true }
+    },
+    {
+      path: "/logs/map",
+      name: "logsMap",
+      component: LogsMapPage,
+      meta: { title: "Monitoring / Карта", requiresAuth: true }
+    },
+    {
+      path: "/logs/settings",
+      name: "logsSettings",
+      component: LogsSettingsPage,
+      meta: { title: "Monitoring / Настройка", requiresAuth: true }
     }
   ]
 });

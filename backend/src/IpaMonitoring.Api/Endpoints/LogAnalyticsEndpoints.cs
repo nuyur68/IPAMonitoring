@@ -65,14 +65,20 @@ public static class LogAnalyticsEndpoints
             string? datacenter,
             string? rack,
             IIpamReadService ipamReadService,
+            IMonitoringSettingsService monitoringSettingsService,
             ILogQueryService queryService,
             CancellationToken cancellationToken) =>
         {
             var snapshot = await ipamReadService.GetSnapshotAsync(cancellationToken);
+            var settings = await monitoringSettingsService.GetAllAsync(cancellationToken);
             var recentEvents = await queryService.GetRecentAsync(5000, null, null, cancellationToken);
 
             var response = snapshot.Devices
-                .Select(device => BuildDeviceSummary(device, snapshot, recentEvents))
+                .Select(device =>
+                {
+                    settings.TryGetValue(device.Id, out var itemSettings);
+                    return BuildDeviceSummary(device, snapshot, recentEvents, itemSettings);
+                })
                 .Where(item => MatchesDeviceFilters(item, query, region, datacenter, rack))
                 .OrderBy(item => item.DeviceName, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
@@ -83,6 +89,7 @@ public static class LogAnalyticsEndpoints
         group.MapGet("/devices/{deviceId:guid}", async (
             Guid deviceId,
             IIpamReadService ipamReadService,
+            IMonitoringSettingsService monitoringSettingsService,
             ILogQueryService queryService,
             CancellationToken cancellationToken) =>
         {
@@ -105,7 +112,8 @@ public static class LogAnalyticsEndpoints
                     .ToArray();
             }
 
-            var summary = BuildDeviceSummary(device, snapshot, deviceEvents);
+            var settings = await monitoringSettingsService.GetByDeviceAsync(deviceId, cancellationToken);
+            var summary = BuildDeviceSummary(device, snapshot, deviceEvents, settings);
             var aiCategoryStats = deviceEvents
                 .GroupBy(item => string.IsNullOrWhiteSpace(item.AiInsight.Category) ? "unknown" : item.AiInsight.Category)
                 .Select(group => new MonitoringAiCategoryStatsResponse(group.Key, group.Count()))
@@ -127,10 +135,54 @@ public static class LogAnalyticsEndpoints
                 summary.ManagementIp,
                 summary.Status,
                 summary.IsConnected,
+                summary.MonitoringEnabled,
+                summary.SnmpEnabled,
+                summary.SnmpConnected,
+                summary.HasProblems,
+                settings.SnmpVersion,
+                settings.SnmpHost,
+                settings.SnmpPort,
                 summary.LastLogAt,
                 summary.LastSeverity,
                 summary.LogTypes,
                 aiCategoryStats));
+        });
+
+        group.MapGet("/monitoring/settings/{deviceId:guid}", async (
+            Guid deviceId,
+            IMonitoringSettingsService monitoringSettingsService,
+            CancellationToken cancellationToken) =>
+        {
+            var settings = await monitoringSettingsService.GetByDeviceAsync(deviceId, cancellationToken);
+            return Results.Ok(ToSettingsResponse(settings));
+        });
+
+        group.MapPut("/monitoring/settings/{deviceId:guid}", async (
+            Guid deviceId,
+            UpsertMonitoringDeviceSettingsRequest request,
+            IMonitoringSettingsService monitoringSettingsService,
+            CancellationToken cancellationToken) =>
+        {
+            MonitoringDeviceSettingDto updated;
+            try
+            {
+                updated = await monitoringSettingsService.UpsertAsync(
+                    deviceId,
+                    new(
+                        request.MonitoringEnabled,
+                        request.SnmpEnabled,
+                        request.SnmpVersion,
+                        request.SnmpHost,
+                        request.SnmpPort,
+                        request.SnmpCommunity),
+                    cancellationToken);
+            }
+            catch (InvalidOperationException exception)
+            {
+                return Results.BadRequest(exception.Message);
+            }
+
+            return Results.Ok(ToSettingsResponse(updated));
         });
 
         group.MapPost("/ingest", async (
@@ -208,7 +260,8 @@ public static class LogAnalyticsEndpoints
     private static MonitoringDeviceSummaryResponse BuildDeviceSummary(
         NetworkDeviceDto device,
         IpamSnapshotDto snapshot,
-        IReadOnlyCollection<LogEventDto> events)
+        IReadOnlyCollection<LogEventDto> events,
+        MonitoringDeviceSettingDto? settings)
     {
         var deviceEvents = events
             .Where(logEvent => IsEventBelongsToDevice(logEvent, device))
@@ -221,8 +274,18 @@ public static class LogAnalyticsEndpoints
             ?? latestEvent?.Correlation.IpAddress
             ?? managementIp;
 
+        var monitoringEnabled = settings?.MonitoringEnabled ?? true;
+        var snmpEnabled = monitoringEnabled && (settings?.SnmpEnabled ?? false);
         var isConnected = latestEvent is not null && latestEvent.Timestamp >= DateTimeOffset.UtcNow.AddMinutes(-20);
+        var snmpConnected = snmpEnabled
+            && latestEvent is not null
+            && latestEvent.Timestamp >= DateTimeOffset.UtcNow.AddMinutes(-60)
+            && deviceEvents.Any(IsSnmpEvent);
         var status = ResolveStatus(latestEvent, isConnected);
+        var hasProblems = monitoringEnabled
+            && (!isConnected
+                || status is "Критично" or "Ошибка"
+                || (snmpEnabled && !snmpConnected));
 
         var logTypes = deviceEvents
             .Select(ResolveLogType)
@@ -246,6 +309,10 @@ public static class LogAnalyticsEndpoints
             managementIp,
             status,
             isConnected,
+            monitoringEnabled,
+            snmpEnabled,
+            snmpConnected,
+            hasProblems,
             latestEvent?.Timestamp,
             latestEvent?.Severity.ToString(),
             logTypes);
@@ -317,6 +384,17 @@ public static class LogAnalyticsEndpoints
         return $"{vendor}/{parser}";
     }
 
+    private static bool IsSnmpEvent(LogEventDto logEvent)
+    {
+        if (logEvent.Parser.Contains("snmp", StringComparison.OrdinalIgnoreCase)
+            || logEvent.EventCode.Contains("SNMP", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return logEvent.Tags.Keys.Any(key => key.Contains("snmp", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static bool MatchesDeviceFilters(
         MonitoringDeviceSummaryResponse item,
         string? query,
@@ -357,9 +435,24 @@ public static class LogAnalyticsEndpoints
             item.DatacenterName,
             item.RackName ?? string.Empty,
             item.Status,
+            item.MonitoringEnabled ? "monitoring-enabled" : "monitoring-disabled",
+            item.SnmpEnabled ? "snmp-enabled" : "snmp-disabled",
             item.LastSeverity ?? string.Empty,
             string.Join(' ', item.LogTypes)).ToLowerInvariant();
 
         return payload.Contains(normalizedQuery, StringComparison.Ordinal);
+    }
+
+    private static MonitoringDeviceSettingsResponse ToSettingsResponse(MonitoringDeviceSettingDto settings)
+    {
+        return new MonitoringDeviceSettingsResponse(
+            settings.DeviceId,
+            settings.MonitoringEnabled,
+            settings.SnmpEnabled,
+            settings.SnmpVersion,
+            settings.SnmpHost,
+            settings.SnmpPort,
+            settings.SnmpCommunity,
+            settings.UpdatedAt);
     }
 }

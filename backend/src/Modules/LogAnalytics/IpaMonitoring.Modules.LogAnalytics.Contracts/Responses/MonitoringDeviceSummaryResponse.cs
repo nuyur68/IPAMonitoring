@@ -10,6 +10,10 @@ public sealed record MonitoringDeviceSummaryResponse(
     string? ManagementIp,
     string Status,
     bool IsConnected,
+    bool MonitoringEnabled,
+    bool SnmpEnabled,
+    bool SnmpConnected,
+    bool HasProblems,
     DateTimeOffset? LastLogAt,
     string? LastSeverity,
     IReadOnlyCollection<string> LogTypes);

@@ -209,12 +209,13 @@ onMounted(loadDevices);
               <th>IP-адрес логов</th>
               <th>Состояние</th>
               <th>Подключен</th>
+              <th>Мониторинг</th>
               <th>Вид логов</th>
             </tr>
           </thead>
 
           <tbody>
-            <tr v-for="device in filteredDevices" :key="device.deviceId">
+            <tr v-for="device in filteredDevices" :key="device.deviceId" :class="{ 'row-alert': device.hasProblems }">
               <td class="checkbox-col">
                 <input
                   :checked="selectedIds.has(device.deviceId)"
@@ -248,6 +249,18 @@ onMounted(loadDevices);
                   {{ device.isConnected ? "Да" : "Нет" }}
                 </span>
                 <small v-if="device.lastLogAt">{{ dayjs(device.lastLogAt).format("YYYY-MM-DD HH:mm:ss") }}</small>
+              </td>
+
+              <td>
+                <span class="monitoring-pill" :class="{ off: !device.monitoringEnabled }">
+                  {{ device.monitoringEnabled ? "Включен" : "Выключен" }}
+                </span>
+                <small>
+                  SNMP:
+                  <span :class="device.snmpEnabled && device.snmpConnected ? 'snmp-ok' : 'snmp-off'">
+                    {{ device.snmpEnabled ? (device.snmpConnected ? "подключен" : "нет связи") : "выкл." }}
+                  </span>
+                </small>
               </td>
 
               <td>
@@ -359,6 +372,11 @@ td {
   padding: 0.56rem 0.62rem;
 }
 
+tbody tr.row-alert {
+  background: rgba(248, 113, 113, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.18);
+}
+
 th {
   font-size: 0.72rem;
   text-transform: uppercase;
@@ -424,6 +442,28 @@ small {
 
 .connected-pill.off {
   background: rgba(148, 163, 184, 0.2);
+}
+
+.monitoring-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 0.18rem 0.5rem;
+  font-size: 0.78rem;
+  background: rgba(34, 197, 94, 0.2);
+}
+
+.monitoring-pill.off {
+  background: rgba(148, 163, 184, 0.2);
+}
+
+.snmp-ok {
+  color: #86efac;
+}
+
+.snmp-off {
+  color: #fca5a5;
 }
 
 .severity-mark {

@@ -1,7 +1,9 @@
+export type MonitoringMenuKey = "devices" | "map" | "settings";
+
 export interface MonitoringMenuItem {
-  key: "devices";
+  key: MonitoringMenuKey;
   label: string;
-  routeName: "logsDevices";
+  routeName: "logsDevices" | "logsMap" | "logsSettings";
 }
 
 export interface MonitoringMenuGroup {
@@ -12,10 +14,12 @@ export interface MonitoringMenuGroup {
 
 export const monitoringMenuGroups: MonitoringMenuGroup[] = [
   {
-    key: "monitoringDevices",
+    key: "monitoring",
     label: "Мониторинг",
-    items: [{ key: "devices", label: "Устройства", routeName: "logsDevices" }]
+    items: [
+      { key: "devices", label: "Устройства", routeName: "logsDevices" },
+      { key: "map", label: "Карта", routeName: "logsMap" },
+      { key: "settings", label: "Настройка мониторинга", routeName: "logsSettings" }
+    ]
   }
 ];
-
-export const monitoringStandaloneItems: MonitoringMenuItem[] = [];

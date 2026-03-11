@@ -69,6 +69,7 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<ILogCorrelationService, IpamLogCorrelationService>();
         services.TryAddSingleton<ILogAiAnalyzer, HybridLogAiAnalyzer>();
         services.TryAddSingleton<ILogLearningService, PostgresLogLearningService>();
+        services.TryAddSingleton<IMonitoringSettingsService, PostgresMonitoringSettingsService>();
 
         if (addQueueConsumer)
         {

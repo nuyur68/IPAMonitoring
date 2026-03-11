@@ -5,7 +5,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "@/modules/auth/stores/authStore";
 import { workspaceMenuGroups, workspaceStandaloneItems, type WorkspaceResourceKey } from "@/modules/ipam/config/navigation";
 import { useIpamWorkspaceStore } from "@/modules/ipam/stores/ipamWorkspaceStore";
-import { monitoringMenuGroups, monitoringStandaloneItems } from "@/modules/logs/config/navigation";
+import { monitoringMenuGroups } from "@/modules/logs/config/navigation";
 import { matchesSmartSearch } from "@/modules/ipam/utils/search";
 
 interface SearchResult {
@@ -15,10 +15,6 @@ interface SearchResult {
   section: string;
   description: string;
 }
-
-type AppMode = "ipam" | "monitoring";
-
-const monitoringRouteNames = new Set(["logs", "logsDevices", "logsDeviceDetails"]);
 
 const route = useRoute();
 const router = useRouter();
@@ -32,10 +28,8 @@ const expandedGroups = ref<Record<string, boolean>>({
   organization: false,
   devices: false,
   ipam: false,
-  vpn: false
-});
-const monitoringExpandedGroups = ref<Record<string, boolean>>({
-  monitoringDevices: false
+  vpn: false,
+  monitoring: true
 });
 
 const isLoginRoute = computed(() => route.name === "login");
@@ -44,20 +38,10 @@ const currentUser = computed(() => ({
   role: authStore.user?.role ?? ""
 }));
 
-const appMode = computed<AppMode>(() => {
-  return monitoringRouteNames.has(String(route.name ?? "")) ? "monitoring" : "ipam";
-});
-
-const isIpamMode = computed(() => appMode.value === "ipam");
-
-const activeMenuGroups = computed(() => (isIpamMode.value ? workspaceMenuGroups : monitoringMenuGroups));
-const activeStandaloneItems = computed(() => (isIpamMode.value ? workspaceStandaloneItems : monitoringStandaloneItems));
-
-const brandTitle = computed(() => (isIpamMode.value ? "IPAMonitoring" : "Monitoring"));
-const brandEyebrow = computed(() => (isIpamMode.value ? "IPAMONITORING" : "MONITORING CENTER"));
+const allMenuGroups = computed(() => [...workspaceMenuGroups, ...monitoringMenuGroups]);
 
 const searchResults = computed<SearchResult[]>(() => {
-  if (!isIpamMode.value || !globalQuery.value.trim() || !authStore.isAuthenticated) {
+  if (!globalQuery.value.trim() || !authStore.isAuthenticated) {
     return [];
   }
 
@@ -155,18 +139,7 @@ const searchResults = computed<SearchResult[]>(() => {
 });
 
 function toggleGroup(groupKey: string) {
-  if (isIpamMode.value) {
-    expandedGroups.value[groupKey] = !expandedGroups.value[groupKey];
-    return;
-  }
-
-  monitoringExpandedGroups.value[groupKey] = !monitoringExpandedGroups.value[groupKey];
-}
-
-function isGroupExpanded(groupKey: string): boolean {
-  return isIpamMode.value
-    ? Boolean(expandedGroups.value[groupKey])
-    : Boolean(monitoringExpandedGroups.value[groupKey]);
+  expandedGroups.value[groupKey] = !expandedGroups.value[groupKey];
 }
 
 function clearGlobalSearch() {
@@ -191,19 +164,6 @@ function openEntity(resource: WorkspaceResourceKey, id: string) {
 function openSearchResult(item: SearchResult) {
   clearGlobalSearch();
   openEntity(item.resource, item.id);
-}
-
-function switchMode(nextMode: AppMode) {
-  if (nextMode === appMode.value) {
-    return;
-  }
-
-  if (nextMode === "monitoring") {
-    router.push({ name: "logsDevices" });
-    return;
-  }
-
-  router.push({ name: "prefixes" });
 }
 
 function toggleProfileMenu() {
@@ -240,10 +200,6 @@ watch(
   () => route.fullPath,
   () => {
     profileMenuOpen.value = false;
-
-    if (!isIpamMode.value) {
-      clearGlobalSearch();
-    }
   }
 );
 </script>
@@ -251,11 +207,11 @@ watch(
 <template>
   <RouterView v-if="isLoginRoute" />
 
-  <div v-else class="app-shell" :class="`mode-${appMode}`">
+  <div v-else class="app-shell">
     <aside class="sidebar">
       <div class="brand-card">
         <div class="brand-mark" aria-hidden="true">
-          <svg v-if="isIpamMode" viewBox="0 0 64 64" role="img">
+          <svg viewBox="0 0 64 64" role="img">
             <defs>
               <linearGradient id="brand-gradient-ipam" x1="0%" x2="100%" y1="0%" y2="100%">
                 <stop offset="0%" stop-color="#67e8f9" />
@@ -269,36 +225,22 @@ watch(
             <circle cx="22" cy="40" r="3" fill="#67e8f9" />
             <circle cx="38" cy="44" r="3" fill="#facc15" />
           </svg>
-
-          <svg v-else viewBox="0 0 64 64" role="img">
-            <defs>
-              <linearGradient id="brand-gradient-monitoring" x1="0%" x2="100%" y1="0%" y2="100%">
-                <stop offset="0%" stop-color="#67e8f9" />
-                <stop offset="100%" stop-color="#10b981" />
-              </linearGradient>
-            </defs>
-            <path d="M10 46h44M14 42V30l8-8 10 6 10-12 8 8v18" fill="none" stroke="url(#brand-gradient-monitoring)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-            <circle cx="22" cy="22" r="3" fill="#67e8f9" />
-            <circle cx="32" cy="28" r="3" fill="#67e8f9" />
-            <circle cx="42" cy="16" r="3" fill="#10b981" />
-            <rect x="12" y="10" width="40" height="40" rx="8" ry="8" fill="none" stroke="url(#brand-gradient-monitoring)" stroke-width="2" opacity="0.55" />
-          </svg>
         </div>
 
         <div class="brand-text">
-          <p class="brand-eyebrow">{{ brandEyebrow }}</p>
-          <h1>{{ brandTitle }}</h1>
+          <p class="brand-eyebrow">IPAMONITORING</p>
+          <h1>IPAMonitoring</h1>
         </div>
       </div>
 
       <nav class="menu">
-        <section v-for="group in activeMenuGroups" :key="group.key" class="menu-group">
+        <section v-for="group in allMenuGroups" :key="group.key" class="menu-group">
           <button class="group-toggle" type="button" @click="toggleGroup(group.key)">
             <span class="group-label">{{ group.label }}</span>
-            <span class="group-chevron">{{ isGroupExpanded(group.key) ? "▴" : "▾" }}</span>
+            <span class="group-chevron">{{ expandedGroups[group.key] ? "▴" : "▾" }}</span>
           </button>
 
-          <div v-show="isGroupExpanded(group.key)" class="group-items">
+          <div v-show="expandedGroups[group.key]" class="group-items">
             <RouterLink
               v-for="item in group.items"
               :key="item.routeName"
@@ -311,9 +253,9 @@ watch(
           </div>
         </section>
 
-        <section v-if="activeStandaloneItems.length" class="menu-group standalone">
+        <section class="menu-group standalone">
           <RouterLink
-            v-for="item in activeStandaloneItems"
+            v-for="item in workspaceStandaloneItems"
             :key="item.routeName"
             :to="{ name: item.routeName }"
             class="menu-link"
@@ -328,32 +270,11 @@ watch(
     <div class="content-shell">
       <div class="topline">
         <header class="topbar-main">
-          <div class="mode-switch" :class="{ monitoring: appMode === 'monitoring' }" role="tablist" aria-label="Режим платформы">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="appMode === 'ipam'"
-              :class="{ active: appMode === 'ipam' }"
-              @click="switchMode('ipam')"
-            >
-              IPAM
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="appMode === 'monitoring'"
-              :class="{ active: appMode === 'monitoring' }"
-              @click="switchMode('monitoring')"
-            >
-              Monitoring
-            </button>
-          </div>
-
-          <div v-if="isIpamMode" class="search-box">
+          <div class="search-box">
             <input
               v-model="globalQuery"
               type="search"
-              placeholder="Глобальный поиск"
+              placeholder="Глобальный поиск по IPAM"
             />
 
             <div v-if="searchResults.length" class="search-results">
@@ -369,7 +290,6 @@ watch(
               </button>
             </div>
           </div>
-          <div v-else class="topbar-spacer" aria-hidden="true"></div>
         </header>
 
         <aside class="profile-panel">
@@ -388,7 +308,7 @@ watch(
         </aside>
       </div>
 
-      <div v-if="isIpamMode && workspaceStore.errorMessage" class="banner error-banner">
+      <div v-if="workspaceStore.errorMessage" class="banner error-banner">
         {{ workspaceStore.errorMessage }}
       </div>
 
@@ -405,13 +325,6 @@ watch(
   display: grid;
   gap: 0.9rem;
   padding: 0.9rem;
-}
-
-.app-shell.mode-ipam {
-  grid-template-columns: 280px minmax(0, 1fr);
-}
-
-.app-shell.mode-monitoring {
   grid-template-columns: 280px minmax(0, 1fr);
 }
 
@@ -555,59 +468,10 @@ h1 {
 
 .topbar-main {
   min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(220px, 300px) minmax(260px, 520px);
-  gap: 0.9rem;
-  align-items: center;
   border: 1px solid rgba(103, 232, 249, 0.1);
   border-radius: 1.05rem;
   padding: 0.8rem 1rem;
   background: linear-gradient(140deg, rgba(11, 25, 47, 0.9), rgba(6, 17, 36, 0.88));
-}
-
-.mode-switch {
-  position: relative;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0;
-  border: 1px solid rgba(103, 232, 249, 0.22);
-  border-radius: 999px;
-  padding: 0.26rem;
-  background: rgba(4, 13, 25, 0.9);
-}
-
-.mode-switch::before {
-  content: "";
-  position: absolute;
-  top: 0.26rem;
-  bottom: 0.26rem;
-  left: 0.26rem;
-  width: calc(50% - 0.26rem);
-  border-radius: 999px;
-  background: linear-gradient(120deg, rgba(6, 182, 212, 0.34), rgba(250, 204, 21, 0.3));
-  box-shadow: 0 6px 16px rgba(6, 182, 212, 0.25);
-  transition: transform 0.24s ease;
-}
-
-.mode-switch.monitoring::before {
-  transform: translateX(100%);
-}
-
-.mode-switch button {
-  position: relative;
-  z-index: 1;
-  border: 0;
-  background: transparent;
-  color: var(--text-subtle);
-  font: inherit;
-  font-weight: 600;
-  padding: 0.55rem 0.75rem;
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.mode-switch button.active {
-  color: var(--text-main);
 }
 
 .search-box {
@@ -668,10 +532,6 @@ h1 {
   color: var(--text-subtle);
 }
 
-.topbar-spacer {
-  width: 100%;
-}
-
 .profile-panel {
   position: relative;
   min-width: 0;
@@ -716,10 +576,6 @@ h1 {
 .profile-meta small {
   color: var(--text-subtle);
   font-size: 0.78rem;
-}
-
-.profile-chevron {
-  flex: 0 0 auto;
 }
 
 .profile-menu {
@@ -767,18 +623,13 @@ h1 {
 }
 
 @media (max-width: 1260px) {
-  .app-shell.mode-ipam,
-  .app-shell.mode-monitoring {
+  .app-shell {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 1020px) {
   .topline {
-    grid-template-columns: 1fr;
-  }
-
-  .topbar-main {
     grid-template-columns: 1fr;
   }
 }
@@ -793,5 +644,3 @@ h1 {
   }
 }
 </style>
-
-
